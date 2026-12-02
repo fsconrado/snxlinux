@@ -50,6 +50,7 @@ class MainWindow(QMainWindow):
 
     _gateway_result_signal = Signal(object, object)
     _diag_test_result_signal = Signal(object, object)
+    _email_test_result_signal = Signal(object, bool, str)
 
     def __init__(
         self,
@@ -211,6 +212,7 @@ class MainWindow(QMainWindow):
         # Sinais internos para marshaling de callbacks assíncronos -> UI thread
         self._gateway_result_signal.connect(self._on_gateway_result_ready)
         self._diag_test_result_signal.connect(self._on_diag_test_result_ready)
+        self._email_test_result_signal.connect(self._on_email_test_result_ready)
 
         # Conecta ponte Store -> UI
         self._bridge.state_changed.connect(self._on_state_changed)
@@ -289,11 +291,16 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(
             settings=self._store.settings,
             on_test_snxctl=self._test_snxctl_async,
+            saved_smtp_password=self._store.get_smtp_password(),
+            on_test_email=self._test_email_async,
             parent=self,
         )
         if dialog.exec():
             new_settings = dialog.result_settings()
-            self._loop_runner.submit(self._store.save_settings(new_settings))
+            smtp_pwd = dialog.smtp_password()
+            self._loop_runner.submit(
+                self._store.save_settings(new_settings, smtp_password=smtp_pwd)
+            )
 
     def connect_profile_by_id(self, profile_id: UUID) -> None:
         self._store.select_profile(profile_id)
@@ -456,6 +463,38 @@ class MainWindow(QMainWindow):
     ) -> None:
         if callable(callback):
             callback(diag)
+
+    def _test_email_async(
+        self,
+        settings: AppSettings,
+        smtp_password: Optional[str],
+        callback: object,
+    ) -> None:
+        future = self._loop_runner.submit(
+            self._store.send_test_email(settings, smtp_password)
+        )
+
+        def on_done(fut: object) -> None:
+            try:
+                fut.result()  # type: ignore[attr-defined]
+                self._email_test_result_signal.emit(
+                    callback, True, "E-mail de teste enviado com sucesso!"
+                )
+            except Exception as exc:
+                self._email_test_result_signal.emit(
+                    callback, False, f"Erro ao enviar: {exc}"
+                )
+
+        future.add_done_callback(on_done)
+
+    def _on_email_test_result_ready(
+        self,
+        callback: object,
+        ok: bool,
+        message: str,
+    ) -> None:
+        if callable(callback):
+            callback(ok, message)
 
     # ==================== SINCRONIZAÇÃO STORE -> UI ====================
 

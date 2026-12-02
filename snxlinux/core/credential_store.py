@@ -10,7 +10,7 @@ from keyring.errors import KeyringError, PasswordDeleteError
 
 
 class CredentialStoreProtocol(Protocol):
-    """Contrato para armazenamento seguro de senhas de perfis."""
+    """Contrato para armazenamento seguro de senhas de perfis e SMTP."""
 
     def get_password(self, profile_id: UUID) -> Optional[str]:
         ...
@@ -19,6 +19,15 @@ class CredentialStoreProtocol(Protocol):
         ...
 
     def delete_password(self, profile_id: UUID) -> None:
+        ...
+
+    def get_smtp_password(self) -> Optional[str]:
+        ...
+
+    def set_smtp_password(self, password: str) -> None:
+        ...
+
+    def delete_smtp_password(self) -> None:
         ...
 
 
@@ -61,12 +70,41 @@ class KeyringCredentialStore:
         except KeyringError as exc:
             self.last_error = str(exc)
 
+    def get_smtp_password(self) -> Optional[str]:
+        try:
+            password = keyring.get_password(self.service_name, "smtp:default")
+            self.last_error = None
+            return password
+        except KeyringError as exc:
+            self.last_error = str(exc)
+            return None
+
+    def set_smtp_password(self, password: str) -> None:
+        try:
+            keyring.set_password(self.service_name, "smtp:default", password)
+            self.last_error = None
+        except KeyringError as exc:
+            self.last_error = str(exc)
+            raise RuntimeError(
+                f"Falha ao salvar senha SMTP no Secret Service (Keyring): {exc}"
+            ) from exc
+
+    def delete_smtp_password(self) -> None:
+        try:
+            keyring.delete_password(self.service_name, "smtp:default")
+            self.last_error = None
+        except PasswordDeleteError:
+            self.last_error = None
+        except KeyringError as exc:
+            self.last_error = str(exc)
+
 
 class InMemoryCredentialStore:
     """Armazenamento em memória isolado para testes automatizados."""
 
     def __init__(self) -> None:
         self._secrets: dict[UUID, str] = {}
+        self._smtp_password: Optional[str] = None
 
     def get_password(self, profile_id: UUID) -> Optional[str]:
         return self._secrets.get(profile_id)
@@ -76,3 +114,12 @@ class InMemoryCredentialStore:
 
     def delete_password(self, profile_id: UUID) -> None:
         self._secrets.pop(profile_id, None)
+
+    def get_smtp_password(self) -> Optional[str]:
+        return self._smtp_password
+
+    def set_smtp_password(self, password: str) -> None:
+        self._smtp_password = password
+
+    def delete_smtp_password(self) -> None:
+        self._smtp_password = None
