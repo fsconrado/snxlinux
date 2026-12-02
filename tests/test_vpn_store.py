@@ -200,3 +200,48 @@ async def test_three_layer_monitor_degraded_and_auto_reconnect(tmp_path: Path) -
 
     assert store.state.status == ConnectionStatus.CONNECTED
     await store.disconnect()
+
+
+async def test_persistent_auto_reconnect_continues_after_three_failures(
+    tmp_path: Path,
+) -> None:
+    store, backend, _creds = _build_test_store(tmp_path)
+    store._reconnect_retry_delay = 0.01
+    store._persistent_reconnect_interval_override = 0.03
+
+    profile = store.create_profile("Persistente", "vpn.corp.local")
+    profile.auto_reconnect = True
+    profile.auto_reconnect_persistent = True
+    profile.auto_reconnect_interval_minutes = 30
+    store.update_profile(profile, password="ok")
+
+    await store.connect(profile.id)
+    assert store.state.status == ConnectionStatus.CONNECTED
+    assert store.state.session is not None
+
+    # Simula queda total da internet (3 tentativas falham e entra no modo persistente)
+    backend.simulate_auth_error = True
+    backend.force_drop_on_status = True
+    await store.monitor.check_once(profile, store.state.session)
+
+    # Aguarda entrar em modo persistente após as 3 tentativas iniciais
+    for _ in range(100):
+        if (
+            store.state.status == ConnectionStatus.RECONNECTING
+            and "30 min" in store.state.status_message
+        ):
+            break
+        await asyncio.sleep(0.01)
+
+    assert store.state.status == ConnectionStatus.RECONNECTING
+    assert "30 min" in store.state.status_message
+
+    # Internet volta -> próxima tentativa persistente reconecta com sucesso
+    backend.simulate_auth_error = False
+    for _ in range(100):
+        if store.state.status == ConnectionStatus.CONNECTED:
+            break
+        await asyncio.sleep(0.01)
+
+    assert store.state.status == ConnectionStatus.CONNECTED
+    await store.disconnect()

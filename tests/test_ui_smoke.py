@@ -157,11 +157,13 @@ def test_profile_switching_sync_and_autosave(tmp_path: Path) -> None:
         assert win._editor.password_edit.text() == "pwdA"
         assert win._editor.ignore_cert_check.isChecked() is False
 
-        # Edição em Perfil A (incluindo combos Enum) dispara auto-save no JSON sem erro
+        # Edição em Perfil A (incluindo combos Enum e reconexão persistente) dispara auto-save no JSON sem erro
         win._editor.server_edit.setText("vpn-a2.empresa.com")
         win._editor.ignore_cert_check.setChecked(True)
         win._editor.transport_combo.setCurrentIndex(2)  # IPSEC
         win._editor.ike_combo.setCurrentIndex(1)  # V2
+        win._editor.auto_reconnect_persistent_check.setChecked(True)
+        win._editor.auto_reconnect_interval_spin.setValue(15)
 
         reloaded = ProfileRepository(tmp_path / "profiles.json").load_all()
         reloaded_a = next(p for p in reloaded if p.id == p1.id)
@@ -170,7 +172,10 @@ def test_profile_switching_sync_and_autosave(tmp_path: Path) -> None:
         assert reloaded_a.ignore_server_cert is True
         assert reloaded_a.transport == TransportMode.IPSEC
         assert reloaded_a.ike_version == IKEVersion.V2
+        assert reloaded_a.auto_reconnect_persistent is True
+        assert reloaded_a.auto_reconnect_interval_minutes == 15
         assert reloaded_b.server_address == "vpn-b.empresa.com"
+        assert reloaded_b.auto_reconnect_persistent is False
 
         # Recolhe de volta ao modo compacto e troca perfil pelo combo compacto
         win.set_compact_mode(True)
