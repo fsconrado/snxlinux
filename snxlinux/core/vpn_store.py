@@ -120,6 +120,9 @@ class VPNStore:
         self._mfa_future: Optional[asyncio.Future[Optional[str]]] = None
         self._manual_disconnect = False
         self._reconnecting_task: Optional[asyncio.Task[None]] = None
+        self._reconnect_wakeup_event = asyncio.Event()
+        self._reconnect_retry_delay: float = 1.5
+        self._persistent_reconnect_interval_override: Optional[float] = None
         self._listeners: list[Callable[[str, Any], None]] = []
 
         self.monitor = ConnectionMonitor(
@@ -598,7 +601,87 @@ class VPNStore:
                         f"Tentativa {attempt}/{max_attempts} falhou: {err.message}",
                     )
                     if attempt < max_attempts:
-                        await asyncio.sleep(1.5)
+                        await asyncio.sleep(self._reconnect_retry_delay)
+
+            if profile.auto_reconnect_persistent and not self._manual_disconnect:
+                interval_min = max(1, int(profile.auto_reconnect_interval_minutes))
+                wait_seconds = (
+                    self._persistent_reconnect_interval_override
+                    if self._persistent_reconnect_interval_override is not None
+                    else float(interval_min * 60)
+                )
+                self.append_log(
+                    LogLevel.INFO,
+                    "Reconexão",
+                    f"3 tentativas iniciais falharam. Modo persistente ativo: "
+                    f"tentando novamente a cada {interval_min} min.",
+                )
+                self._notify(
+                    "SNXLinux — Reconexão Persistente",
+                    f"Tentará reconectar {profile.name} a cada {interval_min} min.",
+                )
+
+                attempt = max_attempts
+                while not self._manual_disconnect:
+                    self._set_state(
+                        ConnectionState.reconnecting(
+                            attempt,
+                            max_attempts=0,
+                            status_message=(
+                                f"Aguardando próxima reconexão ({interval_min} min)..."
+                            ),
+                        )
+                    )
+                    self._reconnect_wakeup_event.clear()
+                    try:
+                        await asyncio.wait_for(
+                            self._reconnect_wakeup_event.wait(),
+                            timeout=wait_seconds,
+                        )
+                    except asyncio.TimeoutError:
+                        pass
+
+                    if self._manual_disconnect:
+                        return
+
+                    attempt += 1
+                    self._set_state(
+                        ConnectionState.reconnecting(
+                            attempt,
+                            max_attempts=0,
+                            status_message=f"Reconectando (tentativa {attempt})...",
+                        )
+                    )
+                    self.append_log(
+                        LogLevel.INFO,
+                        "Reconexão",
+                        f"Tentativa persistente #{attempt} para {profile.name}...",
+                    )
+                    try:
+                        session = await self._execute_backend_connect(profile, password)
+                        profile.last_connected_at = datetime.now(timezone.utc)
+                        try:
+                            self.update_profile(profile)
+                        except Exception as exc:
+                            self.append_log(
+                                LogLevel.WARNING,
+                                "Perfis",
+                                f"Não foi possível atualizar data da última conexão: {exc}",
+                            )
+                        self._set_state(ConnectionState.connected(session))
+                        self.monitor.start(profile, session)
+                        self._notify(
+                            "SNXLinux — Reconectado",
+                            f"Sessão {profile.name} restabelecida.",
+                        )
+                        return
+                    except VPNAppError as err:
+                        self.append_log(
+                            LogLevel.WARNING,
+                            "Reconexão",
+                            f"Tentativa persistente #{attempt} falhou: {err.message}",
+                        )
+                return
 
             self._active_profile_id = None
             self._set_state(ConnectionState.disconnected())
@@ -614,12 +697,16 @@ class VPNStore:
         self.append_log(LogLevel.INFO, "Sistema", "Sistema retomado da suspensão; verificando túnel.")
         if self.state.is_active_tunnel:
             self.monitor.trigger_immediate_check()
+        elif self.state.status == ConnectionStatus.RECONNECTING:
+            self._reconnect_wakeup_event.set()
 
     def handle_network_changed(self, nm_state: int) -> None:
         """Acionado pelo NetworkManager quando há troca de interface/rede."""
         self.append_log(LogLevel.DEBUG, "Rede", f"Alteração de rede detectada (NetworkManager={nm_state}).")
         if self.state.is_active_tunnel:
             self.monitor.trigger_immediate_check()
+        elif self.state.status == ConnectionStatus.RECONNECTING:
+            self._reconnect_wakeup_event.set()
 
     def _notify(self, title: str, message: str) -> None:
         if self.settings.desktop_notifications:

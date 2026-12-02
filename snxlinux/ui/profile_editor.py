@@ -266,6 +266,26 @@ class ProfileEditorWidget(QFrame):
         self.auto_reconnect_check = QCheckBox("Reconectar automaticamente em caso de queda (até 3x)")
         adv_form.addRow("", self.auto_reconnect_check)
 
+        persist_row = QHBoxLayout()
+        persist_row.setSpacing(8)
+        self.auto_reconnect_persistent_check = QCheckBox(
+            "Continuar tentando periodicamente após 3 falhas a cada:"
+        )
+        persist_row.addWidget(self.auto_reconnect_persistent_check)
+        self.auto_reconnect_interval_spin = QSpinBox()
+        self.auto_reconnect_interval_spin.setRange(1, 1440)
+        self.auto_reconnect_interval_spin.setValue(30)
+        self.auto_reconnect_interval_spin.setSuffix(" min")
+        self.auto_reconnect_interval_spin.setFixedWidth(105)
+        persist_row.addWidget(self.auto_reconnect_interval_spin)
+        persist_row.addStretch(1)
+        adv_form.addRow("", persist_row)
+
+        self.auto_reconnect_check.toggled.connect(self._update_reconnect_controls_enabled)
+        self.auto_reconnect_persistent_check.toggled.connect(
+            self._update_reconnect_controls_enabled
+        )
+
         self.extra_args_edit = QLineEdit()
         self.extra_args_edit.setPlaceholderText("Ex: --timeout 30")
         adv_form.addRow("Argumentos extras:", self.extra_args_edit)
@@ -324,7 +344,7 @@ class ProfileEditorWidget(QFrame):
         ):
             edit.textChanged.connect(self._emit_auto_save)
 
-        for spin in (self.port_spin, self.hc_port_spin):
+        for spin in (self.port_spin, self.hc_port_spin, self.auto_reconnect_interval_spin):
             spin.valueChanged.connect(self._emit_auto_save)
 
         for combo in (self.auth_combo, self.transport_combo, self.ike_combo):
@@ -335,6 +355,7 @@ class ProfileEditorWidget(QFrame):
             self.ignore_cert_check,
             self.ike_persist_check,
             self.auto_reconnect_check,
+            self.auto_reconnect_persistent_check,
         ):
             check.toggled.connect(self._emit_auto_save)
 
@@ -377,6 +398,8 @@ class ProfileEditorWidget(QFrame):
                 self.hc_port_spin,
                 self.ike_persist_check,
                 self.auto_reconnect_check,
+                self.auto_reconnect_persistent_check,
+                self.auto_reconnect_interval_spin,
                 self.extra_args_edit,
             ]
             blockers = [QSignalBlocker(w) for w in widgets]
@@ -404,6 +427,13 @@ class ProfileEditorWidget(QFrame):
                 self.hc_port_spin.setValue(profile.health_check_port)
                 self.ike_persist_check.setChecked(profile.ike_persist)
                 self.auto_reconnect_check.setChecked(profile.auto_reconnect)
+                self.auto_reconnect_persistent_check.setChecked(
+                    profile.auto_reconnect_persistent
+                )
+                self.auto_reconnect_interval_spin.setValue(
+                    profile.auto_reconnect_interval_minutes
+                )
+                self._update_reconnect_controls_enabled()
                 self.extra_args_edit.setText(" ".join(profile.extra_arguments))
             finally:
                 del blockers
@@ -448,6 +478,10 @@ class ProfileEditorWidget(QFrame):
         profile.health_check_port = int(self.hc_port_spin.value())
         profile.ike_persist = self.ike_persist_check.isChecked()
         profile.auto_reconnect = self.auto_reconnect_check.isChecked()
+        profile.auto_reconnect_persistent = self.auto_reconnect_persistent_check.isChecked()
+        profile.auto_reconnect_interval_minutes = int(
+            self.auto_reconnect_interval_spin.value()
+        )
         profile.extra_arguments = _parse_extra_args(self.extra_args_edit.text())
         self._current_profile = deepcopy(profile)
         return profile
@@ -522,3 +556,10 @@ class ProfileEditorWidget(QFrame):
     def _toggle_advanced(self, expanded: bool) -> None:
         self._advanced_box.setVisible(expanded)
         self._advanced_toggle.setText("▾ Avançado" if expanded else "▸ Avançado")
+
+    def _update_reconnect_controls_enabled(self) -> None:
+        auto_on = self.auto_reconnect_check.isChecked()
+        self.auto_reconnect_persistent_check.setEnabled(auto_on)
+        self.auto_reconnect_interval_spin.setEnabled(
+            auto_on and self.auto_reconnect_persistent_check.isChecked()
+        )

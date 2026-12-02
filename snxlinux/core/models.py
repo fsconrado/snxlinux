@@ -130,6 +130,8 @@ class VPNProfile:
     save_credentials_in_keyring: bool = True
     ike_persist: bool = True
     auto_reconnect: bool = True
+    auto_reconnect_persistent: bool = False
+    auto_reconnect_interval_minutes: int = 30
     extra_arguments: list[str] = field(default_factory=list)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     last_connected_at: Optional[datetime] = None
@@ -163,6 +165,8 @@ class VPNProfile:
             "save_credentials_in_keyring": self.save_credentials_in_keyring,
             "ike_persist": self.ike_persist,
             "auto_reconnect": self.auto_reconnect,
+            "auto_reconnect_persistent": self.auto_reconnect_persistent,
+            "auto_reconnect_interval_minutes": self.auto_reconnect_interval_minutes,
             "extra_arguments": list(self.extra_arguments),
             "created_at": self.created_at.isoformat(),
             "last_connected_at": (
@@ -204,6 +208,13 @@ class VPNProfile:
             save_credentials_in_keyring=bool(data.get("save_credentials_in_keyring", True)),
             ike_persist=bool(data.get("ike_persist", True)),
             auto_reconnect=bool(data.get("auto_reconnect", True)),
+            auto_reconnect_persistent=bool(data.get("auto_reconnect_persistent", False)),
+            auto_reconnect_interval_minutes=_parse_int(
+                data.get("auto_reconnect_interval_minutes"),
+                default=30,
+                min_val=1,
+                max_val=1440,
+            ),
             extra_arguments=extra_args,
             created_at=created_at,
             last_connected_at=_parse_datetime(data.get("last_connected_at"), default=None),
@@ -291,10 +302,20 @@ class ConnectionState:
         )
 
     @classmethod
-    def reconnecting(cls, attempt: int, max_attempts: int = 3) -> ConnectionState:
+    def reconnecting(
+        cls,
+        attempt: int,
+        max_attempts: int = 3,
+        status_message: Optional[str] = None,
+    ) -> ConnectionState:
+        default_msg = (
+            f"Reconectando ({attempt}/{max_attempts})..."
+            if max_attempts > 0
+            else f"Reconectando (tentativa {attempt})..."
+        )
         return cls(
             status=ConnectionStatus.RECONNECTING,
-            status_message=f"Reconectando ({attempt}/{max_attempts})...",
+            status_message=status_message or default_msg,
             reconnect_attempt=attempt,
             max_reconnect_attempts=max_attempts,
         )
