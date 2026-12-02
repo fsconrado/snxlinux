@@ -12,10 +12,12 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -24,24 +26,29 @@ from snxlinux.core.models import AppSettings, SystemDiagnostics
 
 
 class SettingsDialog(QDialog):
-    """Configurações de binário, simulação, monitoramento e sistema."""
+    """Configurações de binário, simulação, monitoramento, sistema e e-mail."""
 
     def __init__(
         self,
         settings: AppSettings,
         on_test_snxctl: Callable[[Optional[str], Callable[[SystemDiagnostics], None]], None],
+        saved_smtp_password: Optional[str] = None,
+        on_test_email: Optional[
+            Callable[[AppSettings, Optional[str], Callable[[bool, str], None]], None]
+        ] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configurações do SNXLinux")
         self.setModal(True)
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(560)
 
         self._settings = deepcopy(settings)
         self._on_test_snxctl = on_test_snxctl
+        self._on_test_email = on_test_email
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(14)
+        layout.setSpacing(12)
         layout.setContentsMargins(20, 20, 20, 20)
 
         form = QFormLayout()
@@ -79,7 +86,7 @@ class SettingsDialog(QDialog):
 
         layout.addLayout(form)
 
-        # Toggles
+        # Toggles gerais
         self._mock_check = QCheckBox("Modo Simulação (MockVPNBackend)")
         self._mock_check.setChecked(self._settings.mock_mode)
         if os.environ.get("SNXLINUX_MOCK") == "1":
@@ -101,6 +108,79 @@ class SettingsDialog(QDialog):
         self._autostart_check = QCheckBox("Iniciar automaticamente ao fazer login")
         self._autostart_check.setChecked(self._settings.autostart)
         layout.addWidget(self._autostart_check)
+
+        # Separador + Notificação por E-mail ao receber IP
+        sep = QFrame()
+        sep.setFrameShape(QFrame.Shape.HLine)
+        sep.setStyleSheet("color: #24324D;")
+        layout.addWidget(sep)
+
+        email_title = QLabel("Notificação por E-mail ao Receber IP")
+        email_title.setObjectName("SectionHeader")
+        layout.addWidget(email_title)
+
+        self._email_notify_check = QCheckBox(
+            "Enviar e-mail automaticamente quando um IP VPN for atribuído"
+        )
+        self._email_notify_check.setChecked(self._settings.email_notify_on_ip)
+        self._email_notify_check.toggled.connect(self._update_email_fields_enabled)
+        layout.addWidget(self._email_notify_check)
+
+        email_form = QFormLayout()
+        email_form.setSpacing(8)
+
+        self._email_recipient_edit = QLineEdit(self._settings.email_recipient)
+        self._email_recipient_edit.setPlaceholderText("destino@exemplo.com")
+        email_form.addRow("E-mail de destino:", self._email_recipient_edit)
+
+        smtp_row = QHBoxLayout()
+        smtp_row.setSpacing(8)
+        self._smtp_host_edit = QLineEdit(self._settings.smtp_host)
+        self._smtp_host_edit.setPlaceholderText("smtp.gmail.com")
+        smtp_row.addWidget(self._smtp_host_edit, 1)
+
+        smtp_row.addWidget(QLabel("Porta:"))
+        self._smtp_port_spin = QSpinBox()
+        self._smtp_port_spin.setRange(1, 65535)
+        self._smtp_port_spin.setValue(self._settings.smtp_port)
+        self._smtp_port_spin.setFixedWidth(85)
+        smtp_row.addWidget(self._smtp_port_spin)
+
+        self._smtp_tls_check = QCheckBox("TLS")
+        self._smtp_tls_check.setChecked(self._settings.smtp_use_tls)
+        smtp_row.addWidget(self._smtp_tls_check)
+        email_form.addRow("Servidor SMTP:", smtp_row)
+
+        self._smtp_user_edit = QLineEdit(self._settings.smtp_username)
+        self._smtp_user_edit.setPlaceholderText("remetente@gmail.com")
+        email_form.addRow("E-mail remetente:", self._smtp_user_edit)
+
+        smtp_pass_row = QHBoxLayout()
+        smtp_pass_row.setSpacing(8)
+        self._smtp_pass_edit = QLineEdit(saved_smtp_password or "")
+        self._smtp_pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self._smtp_pass_edit.setPlaceholderText("Senha ou Senha de App (salva no Keyring)")
+        smtp_pass_row.addWidget(self._smtp_pass_edit, 1)
+
+        self._toggle_smtp_pass_btn = QPushButton("Mostrar")
+        self._toggle_smtp_pass_btn.setCheckable(True)
+        self._toggle_smtp_pass_btn.toggled.connect(self._toggle_smtp_password_visibility)
+        smtp_pass_row.addWidget(self._toggle_smtp_pass_btn)
+        email_form.addRow("Senha SMTP:", smtp_pass_row)
+
+        test_email_row = QHBoxLayout()
+        self._test_email_btn = QPushButton("Enviar E-mail de Teste")
+        self._test_email_btn.clicked.connect(self._handle_test_email_click)
+        test_email_row.addWidget(self._test_email_btn)
+
+        self._email_test_label = QLabel("")
+        self._email_test_label.setWordWrap(True)
+        self._email_test_label.setVisible(False)
+        test_email_row.addWidget(self._email_test_label, 1)
+        email_form.addRow("", test_email_row)
+
+        layout.addLayout(email_form)
+        self._update_email_fields_enabled()
 
         layout.addStretch(1)
 
@@ -128,7 +208,36 @@ class SettingsDialog(QDialog):
             desktop_notifications=self._notifications_check.isChecked(),
             autostart=self._autostart_check.isChecked(),
             compact_mode=self._settings.compact_mode,
+            email_notify_on_ip=self._email_notify_check.isChecked(),
+            email_recipient=self._email_recipient_edit.text().strip(),
+            smtp_host=self._smtp_host_edit.text().strip(),
+            smtp_port=int(self._smtp_port_spin.value()),
+            smtp_use_tls=self._smtp_tls_check.isChecked(),
+            smtp_username=self._smtp_user_edit.text().strip(),
         )
+
+    def smtp_password(self) -> str:
+        return self._smtp_pass_edit.text()
+
+    def _update_email_fields_enabled(self) -> None:
+        enabled = self._email_notify_check.isChecked()
+        for w in (
+            self._email_recipient_edit,
+            self._smtp_host_edit,
+            self._smtp_port_spin,
+            self._smtp_tls_check,
+            self._smtp_user_edit,
+            self._smtp_pass_edit,
+            self._toggle_smtp_pass_btn,
+            self._test_email_btn,
+        ):
+            w.setEnabled(enabled)
+
+    def _toggle_smtp_password_visibility(self, visible: bool) -> None:
+        self._smtp_pass_edit.setEchoMode(
+            QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
+        )
+        self._toggle_smtp_pass_btn.setText("Ocultar" if visible else "Mostrar")
 
     def _browse_snxctl(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(
@@ -169,3 +278,23 @@ class SettingsDialog(QDialog):
                 diag.message or "Binário snxctl não encontrado."
             )
             self._test_result_label.setStyleSheet("color: #F87171;")
+
+    def _handle_test_email_click(self) -> None:
+        if self._on_test_email is None:
+            return
+        self._test_email_btn.setEnabled(False)
+        self._email_test_label.setVisible(True)
+        self._email_test_label.setText("Enviando e-mail de teste...")
+        self._email_test_label.setStyleSheet("color: #94A3B8;")
+
+        cfg = self.result_settings()
+        pwd = self.smtp_password() or None
+        self._on_test_email(cfg, pwd, self._apply_email_test_result)
+
+    def _apply_email_test_result(self, ok: bool, message: str) -> None:
+        self._test_email_btn.setEnabled(self._email_notify_check.isChecked())
+        self._email_test_label.setVisible(True)
+        self._email_test_label.setText(message)
+        self._email_test_label.setStyleSheet(
+            "color: #4ADE80;" if ok else "color: #F87171;"
+        )

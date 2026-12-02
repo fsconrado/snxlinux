@@ -15,6 +15,7 @@ from snxlinux.core.backend import MockVPNBackend, SnxRsBackend, VPNBackendProtoc
 from snxlinux.core.config_generator import SnxConfigGenerator
 from snxlinux.core.connection_monitor import ConnectionMonitor
 from snxlinux.core.credential_store import CredentialStoreProtocol, KeyringCredentialStore
+from snxlinux.core.email_notifier import EmailNotifier
 from snxlinux.core.log_sanitizer import LogSanitizer
 from snxlinux.core.models import (
     ActiveSessionInfo,
@@ -81,6 +82,7 @@ class VPNStore:
         tcp_checker: Callable[[str, int, float], Awaitable[Optional[float]]] = tcp_health_check,
         config_generator: Optional[SnxConfigGenerator] = None,
         autostart_dir: Optional[Path] = None,
+        email_notifier: Optional[EmailNotifier] = None,
     ) -> None:
         self.profile_repo = profile_repo or ProfileRepository()
         self.settings_repo = settings_repo or SettingsRepository()
@@ -90,6 +92,7 @@ class VPNStore:
         self.log_sanitizer = log_sanitizer or LogSanitizer()
         self.network_inspector = network_inspector or NetworkInterfaceInspector()
         self.config_generator = config_generator or SnxConfigGenerator()
+        self.email_notifier = email_notifier or EmailNotifier()
         self._autostart_dir = autostart_dir
 
         self.settings: AppSettings = self.settings_repo.load()
@@ -123,6 +126,8 @@ class VPNStore:
         self._reconnect_wakeup_event = asyncio.Event()
         self._reconnect_retry_delay: float = 1.5
         self._persistent_reconnect_interval_override: Optional[float] = None
+        self._last_notified_session_ip: Optional[tuple[UUID, str]] = None
+        self._email_tasks: set[asyncio.Task[None]] = set()
         self._listeners: list[Callable[[str, Any], None]] = []
 
         self.monitor = ConnectionMonitor(
@@ -293,9 +298,30 @@ class VPNStore:
             self.append_log(LogLevel.INFO, "Perfis", f"Perfil excluído: {target.name}")
         self._emit("profiles_changed", list(self.profiles))
 
-    async def save_settings(self, new_settings: AppSettings) -> SystemDiagnostics:
+    def get_smtp_password(self) -> Optional[str]:
+        password = self.credential_store.get_smtp_password()
+        if password:
+            self.log_sanitizer.register_secret(password)
+        return password
+
+    async def save_settings(
+        self,
+        new_settings: AppSettings,
+        smtp_password: Any = _UNSET,
+    ) -> SystemDiagnostics:
         self.settings = deepcopy(new_settings)
         self.settings_repo.save(self.settings)
+
+        if smtp_password is not _UNSET:
+            if smtp_password:
+                self.log_sanitizer.register_secret(str(smtp_password))
+                try:
+                    self.credential_store.set_smtp_password(str(smtp_password))
+                except RuntimeError as exc:
+                    self.append_log(LogLevel.WARNING, "Keyring", str(exc))
+            else:
+                self.credential_store.delete_smtp_password()
+
         self._real_backend.set_custom_snxctl_path(self.settings.custom_snxctl_path)
         self.monitor.set_backend(self.backend)
         self.monitor.set_interval(self.settings.monitor_interval_seconds)
@@ -311,6 +337,15 @@ class VPNStore:
 
         self._emit("settings_changed", self.settings)
         return await self.run_diagnostics()
+
+    async def send_test_email(
+        self,
+        settings: AppSettings,
+        smtp_password: Optional[str],
+    ) -> None:
+        if smtp_password:
+            self.log_sanitizer.register_secret(smtp_password)
+        await self.email_notifier.send_test_email(settings, smtp_password)
 
     def set_compact_mode(self, enabled: bool) -> None:
         """Atualiza e persiste a preferência de modo compacto."""
@@ -381,6 +416,7 @@ class VPNStore:
             return
 
         self._manual_disconnect = False
+        self._last_notified_session_ip = None
         self._active_profile_id = profile.id
         self.selected_profile_id = profile.id
 
@@ -426,6 +462,7 @@ class VPNStore:
             )
         self._set_state(ConnectionState.connected(session))
         self.monitor.start(profile, session)
+        self._maybe_notify_ip_email(session)
         self._notify(
             "SNXLinux — VPN Conectada",
             f"{profile.name} conectado (IP: {session.assigned_ip or 'obtendo...'})",
@@ -509,6 +546,7 @@ class VPNStore:
 
         self._active_profile_id = None
         self._active_password_override = None
+        self._last_notified_session_ip = None
         self._set_state(ConnectionState.disconnected())
         if was_active:
             self._notify("SNXLinux — VPN Desconectada", "O túnel VPN foi encerrado.")
@@ -519,6 +557,7 @@ class VPNStore:
         if self.state.status in (ConnectionStatus.CONNECTED, ConnectionStatus.DEGRADED):
             was_degraded = self.state.status == ConnectionStatus.DEGRADED
             self._set_state(ConnectionState.connected(session))
+            self._maybe_notify_ip_email(session)
             if was_degraded:
                 self.append_log(
                     LogLevel.INFO,
@@ -542,6 +581,7 @@ class VPNStore:
         if self._manual_disconnect:
             return
         self.monitor.stop()
+        self._last_notified_session_ip = None
         self.append_log(LogLevel.WARNING, "Monitor", f"Queda detectada: {reason}")
 
         profile = self.get_profile(self._active_profile_id)
@@ -589,6 +629,7 @@ class VPNStore:
                         )
                     self._set_state(ConnectionState.connected(session))
                     self.monitor.start(profile, session)
+                    self._maybe_notify_ip_email(session)
                     self._notify(
                         "SNXLinux — Reconectado",
                         f"Sessão {profile.name} restabelecida.",
@@ -670,6 +711,7 @@ class VPNStore:
                             )
                         self._set_state(ConnectionState.connected(session))
                         self.monitor.start(profile, session)
+                        self._maybe_notify_ip_email(session)
                         self._notify(
                             "SNXLinux — Reconectado",
                             f"Sessão {profile.name} restabelecida.",
@@ -707,6 +749,42 @@ class VPNStore:
             self.monitor.trigger_immediate_check()
         elif self.state.status == ConnectionStatus.RECONNECTING:
             self._reconnect_wakeup_event.set()
+
+    def _maybe_notify_ip_email(self, session: ActiveSessionInfo) -> None:
+        if not self.settings.email_notify_on_ip:
+            return
+        if not session.assigned_ip:
+            return
+        key = (session.profile_id, session.assigned_ip)
+        if self._last_notified_session_ip == key:
+            return
+        self._last_notified_session_ip = key
+        task = asyncio.create_task(
+            self._send_ip_email_safe(session),
+            name="snxlinux-email-notify",
+        )
+        self._email_tasks.add(task)
+        task.add_done_callback(self._email_tasks.discard)
+
+    async def _send_ip_email_safe(self, session: ActiveSessionInfo) -> None:
+        smtp_pwd = self.get_smtp_password()
+        try:
+            await self.email_notifier.send_ip_assigned_email(
+                self.settings,
+                smtp_pwd,
+                session,
+            )
+            self.append_log(
+                LogLevel.INFO,
+                "E-mail",
+                f"E-mail com IP {session.assigned_ip} enviado para {self.settings.email_recipient}.",
+            )
+        except Exception as exc:
+            self.append_log(
+                LogLevel.WARNING,
+                "E-mail",
+                f"Falha ao enviar e-mail com IP: {exc}",
+            )
 
     def _notify(self, title: str, message: str) -> None:
         if self.settings.desktop_notifications:

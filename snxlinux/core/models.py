@@ -351,7 +351,7 @@ class ConnectionState:
 
 @dataclass
 class AppSettings:
-    """Configurações globais do aplicativo SNXLinux."""
+    """Configurações globais do aplicativo SNXLinux (sem senhas)."""
 
     custom_snxctl_path: Optional[str] = None
     mock_mode: bool = False
@@ -360,6 +360,12 @@ class AppSettings:
     desktop_notifications: bool = True
     autostart: bool = False
     compact_mode: bool = True
+    email_notify_on_ip: bool = False
+    email_recipient: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_use_tls: bool = True
+    smtp_username: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -370,6 +376,12 @@ class AppSettings:
             "desktop_notifications": self.desktop_notifications,
             "autostart": self.autostart,
             "compact_mode": self.compact_mode,
+            "email_notify_on_ip": self.email_notify_on_ip,
+            "email_recipient": self.email_recipient,
+            "smtp_host": self.smtp_host,
+            "smtp_port": self.smtp_port,
+            "smtp_use_tls": self.smtp_use_tls,
+            "smtp_username": self.smtp_username,
         }
 
     @classmethod
@@ -385,6 +397,12 @@ class AppSettings:
             desktop_notifications=bool(data.get("desktop_notifications", True)),
             autostart=bool(data.get("autostart", False)),
             compact_mode=bool(data.get("compact_mode", True)),
+            email_notify_on_ip=bool(data.get("email_notify_on_ip", False)),
+            email_recipient=str(data.get("email_recipient") or ""),
+            smtp_host=str(data.get("smtp_host") or ""),
+            smtp_port=_parse_int(data.get("smtp_port"), default=587),
+            smtp_use_tls=bool(data.get("smtp_use_tls", True)),
+            smtp_username=str(data.get("smtp_username") or ""),
         )
 
 
