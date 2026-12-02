@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#071121" />
+      <stop offset="55%" stop-color="#0D1F3C" />
+      <stop offset="100%" stop-color="#132B52" />
+    </linearGradient>
+    <radialGradient id="bgGlow" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.22" />
+      <stop offset="60%" stop-color="#00E676" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#071121" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="shieldBody" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#273549" />
+      <stop offset="48%" stop-color="#152033" />
+      <stop offset="100%" stop-color="#0B1322" />
+    </linearGradient>
+    <linearGradient id="shieldRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#94A3B8" />
+      <stop offset="45%" stop-color="#38BDF8" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#334155" />
+    </linearGradient>
+    <linearGradient id="lockGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00E5FF" />
+      <stop offset="100%" stop-color="#00E676" />
+    </linearGradient>
+    <filter id="cyanGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="dropShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#020617" flood-opacity="0.7" />
+    </filter>
+  </defs>
+
+  <!-- Fundo azul-escuro arredondado -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bgGrad)" stroke="#1E3A5F" stroke-width="4" />
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bgGlow)" />
+
+  <!-- Escudo metálico escuro -->
+  <g filter="url(#dropShadow)">
+    <path d="M256 76 L396 128 C396 248 352 356 256 432 C160 356 116 248 116 128 Z"
+          fill="url(#shieldBody)"
+          stroke="url(#shieldRim)"
+          stroke-width="10"
+          stroke-linejoin="round" />
+    <!-- Faceta metálica interna -->
+    <path d="M256 96 L378 141 C378 242 341 338 256 407 L256 96 Z"
+          fill="#FFFFFF"
+          fill-opacity="0.04" />
+    <path d="M256 96 L378 141 C378 245 340 342 256 410 C172 342 134 245 134 141 Z"
+          fill="none"
+          stroke="#64748B"
+          stroke-opacity="0.28"
+          stroke-width="2.5"
+          stroke-linejoin="round" />
+  </g>
+
+  <!-- Cadeado luminoso ciano/esmeralda -->
+  <g filter="url(#cyanGlow)">
+    <!-- Arco do cadeado -->
+    <path d="M214 234 L214 202 C214 176 233 158 256 158 C279 158 298 176 298 202 L298 234"
+          fill="none"
+          stroke="url(#lockGrad)"
+          stroke-width="18"
+          stroke-linecap="round" />
+    <!-- Corpo do cadeado -->
+    <rect x="192" y="232" width="128" height="102" rx="20" fill="url(#lockGrad)" />
+    <!-- Fechadura interna escura -->
+    <circle cx="256" cy="274" r="13" fill="#0A1628" />
+    <path d="M249 282 L263 282 L267 310 L245 310 Z" fill="#0A1628" />
+  </g>
+</svg>

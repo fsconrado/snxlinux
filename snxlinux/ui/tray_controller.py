@@ -1,0 +1,227 @@
+"""Controlador do System Tray (`QSystemTrayIcon`) com menu rápido e cronômetro."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Callable, Optional
+from uuid import UUID
+
+from PySide6.QtCore import QObject, QTimer
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+
+from snxlinux.core.models import ConnectionState, ConnectionStatus, VPNProfile
+from snxlinux.ui.tray_icons import icon_for_state
+
+
+def format_duration(connected_at: Optional[datetime]) -> str:
+    """Formata tempo decorrido como `HH:MM:SS`."""
+    if connected_at is None:
+        return "00:00:00"
+    delta = datetime.now(timezone.utc) - connected_at
+    total_seconds = max(0, int(delta.total_seconds()))
+    hours, rem = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(rem, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+
+class TrayController(QObject):
+    """Gerencia o ícone na barra superior do Linux e seu menu de acesso rápido."""
+
+    def __init__(
+        self,
+        on_toggle_window: Callable[[], None],
+        on_open_window: Callable[[], None],
+        on_open_logs: Callable[[], None],
+        on_open_settings: Callable[[], None],
+        on_connect_profile: Callable[[UUID], None],
+        on_disconnect: Callable[[], None],
+        on_quit: Callable[[], None],
+        parent: Optional[QObject] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._on_toggle_window = on_toggle_window
+        self._on_open_window = on_open_window
+        self._on_open_logs = on_open_logs
+        self._on_open_settings = on_open_settings
+        self._on_connect_profile = on_connect_profile
+        self._on_disconnect = on_disconnect
+        self._on_quit = on_quit
+
+        self._state = ConnectionState.disconnected()
+        self._profiles: list[VPNProfile] = []
+        self._selected_profile_id: Optional[UUID] = None
+        self._notifications_enabled = True
+
+        self._tray = QSystemTrayIcon(self)
+        self._menu = QMenu()
+        self._header_action = QAction("Status: Desconectado", self._menu)
+        self._header_action.setEnabled(False)
+        self._details_action = QAction("", self._menu)
+        self._details_action.setEnabled(False)
+        self._details_action.setVisible(False)
+
+        self._primary_action = QAction("Conectar", self._menu)
+        self._primary_action.triggered.connect(self._handle_primary_action)
+
+        self._profiles_menu = QMenu("Perfis Salvos", self._menu)
+
+        self._open_action = QAction("Abrir Janela Principal", self._menu)
+        self._open_action.triggered.connect(self._on_open_window)
+
+        self._logs_action = QAction("Ver Logs", self._menu)
+        self._logs_action.triggered.connect(self._on_open_logs)
+
+        self._settings_action = QAction("Configurações", self._menu)
+        self._settings_action.triggered.connect(self._on_open_settings)
+
+        self._quit_action = QAction("Sair do SNXLinux", self._menu)
+        self._quit_action.triggered.connect(self._on_quit)
+
+        self._menu.addAction(self._header_action)
+        self._menu.addAction(self._details_action)
+        self._menu.addSeparator()
+        self._menu.addAction(self._primary_action)
+        self._menu.addMenu(self._profiles_menu)
+        self._menu.addSeparator()
+        self._menu.addAction(self._open_action)
+        self._menu.addAction(self._logs_action)
+        self._menu.addAction(self._settings_action)
+        self._menu.addSeparator()
+        self._menu.addAction(self._quit_action)
+
+        self._tray.setContextMenu(self._menu)
+        self._tray.activated.connect(self._handle_activated)
+
+        self._clock_timer = QTimer(self)
+        self._clock_timer.setInterval(1000)
+        self._clock_timer.timeout.connect(self._refresh_header)
+
+        self.update_state(self._state)
+
+    def show(self) -> None:
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self._tray.show()
+
+    def hide(self) -> None:
+        self._tray.hide()
+
+    def set_notifications_enabled(self, enabled: bool) -> None:
+        self._notifications_enabled = enabled
+
+    def show_notification(self, title: str, message: str) -> None:
+        if not self._notifications_enabled or not self._tray.isVisible():
+            return
+        self._tray.showMessage(title, message, self._tray.icon(), 4500)
+
+    def update_profiles(
+        self,
+        profiles: list[VPNProfile],
+        selected_profile_id: Optional[UUID],
+    ) -> None:
+        self._profiles = list(profiles)
+        self._selected_profile_id = selected_profile_id
+        self._rebuild_profiles_menu()
+        self._refresh_primary_action()
+
+    def update_state(self, state: ConnectionState) -> None:
+        self._state = state
+        self._tray.setIcon(icon_for_state(state))
+
+        if state.is_active_tunnel:
+            if not self._clock_timer.isActive():
+                self._clock_timer.start()
+        else:
+            self._clock_timer.stop()
+
+        self._refresh_header()
+        self._refresh_primary_action()
+        self._rebuild_profiles_menu()
+
+    def _rebuild_profiles_menu(self) -> None:
+        self._profiles_menu.clear()
+        if not self._profiles:
+            empty = QAction("Nenhum perfil salvo", self._profiles_menu)
+            empty.setEnabled(False)
+            self._profiles_menu.addAction(empty)
+            return
+
+        active_id = self._state.session.profile_id if self._state.session else None
+        for profile in self._profiles:
+            label = profile.name
+            if active_id == profile.id:
+                label = f"● {profile.name} (Conectado)"
+            elif self._selected_profile_id == profile.id:
+                label = f"▸ {profile.name}"
+
+            action = QAction(label, self._profiles_menu)
+            pid = profile.id
+            action.triggered.connect(lambda _checked=False, p=pid: self._on_connect_profile(p))
+            self._profiles_menu.addAction(action)
+
+    def _refresh_primary_action(self) -> None:
+        if self._state.is_active_tunnel or self._state.status in (
+            ConnectionStatus.CONNECTING,
+            ConnectionStatus.AWAITING_MFA,
+            ConnectionStatus.RECONNECTING,
+        ):
+            self._primary_action.setText("Desconectar")
+            self._primary_action.setEnabled(True)
+        elif self._state.status == ConnectionStatus.DISCONNECTING:
+            self._primary_action.setText("Desconectando...")
+            self._primary_action.setEnabled(False)
+        else:
+            target = self._selected_profile()
+            if target is not None:
+                self._primary_action.setText(f"Conectar: {target.name}")
+                self._primary_action.setEnabled(True)
+            else:
+                self._primary_action.setText("Conectar")
+                self._primary_action.setEnabled(False)
+
+    def _selected_profile(self) -> Optional[VPNProfile]:
+        if self._selected_profile_id is not None:
+            for profile in self._profiles:
+                if profile.id == self._selected_profile_id:
+                    return profile
+        return self._profiles[0] if self._profiles else None
+
+    def _refresh_header(self) -> None:
+        state = self._state
+        if state.session and state.is_active_tunnel:
+            elapsed = format_duration(state.session.connected_at)
+            ip = state.session.assigned_ip or "IP pendente"
+            status_label = (
+                "Conectado"
+                if state.status == ConnectionStatus.CONNECTED
+                else "Degradado"
+            )
+            self._header_action.setText(
+                f"{status_label}: {state.session.profile_name}"
+            )
+            self._details_action.setText(f"IP: {ip}  |  Tempo: {elapsed}")
+            self._details_action.setVisible(True)
+            self._tray.setToolTip(
+                f"SNXLinux — {status_label}\n"
+                f"Perfil: {state.session.profile_name}\n"
+                f"IP: {ip} | Tempo: {elapsed}"
+            )
+        else:
+            self._header_action.setText(f"Status: {state.status_message}")
+            self._details_action.setVisible(False)
+            self._tray.setToolTip(f"SNXLinux — {state.status_message}")
+
+    def _handle_primary_action(self) -> None:
+        if self._state.is_active_tunnel or self._state.is_busy:
+            self._on_disconnect()
+            return
+        target = self._selected_profile()
+        if target is not None:
+            self._on_connect_profile(target.id)
+
+    def _handle_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self._on_toggle_window()

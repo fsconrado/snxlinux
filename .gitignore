@@ -1,0 +1,27 @@
+# Ambientes virtuais e empacotamento Python
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Cache Python e testes
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Arquivos temporários de sistema / IDE / pacotes baixados
+.DS_Store
+*.swp
+*.swo
+*~
+*.deb
+.vscode/
+.idea/

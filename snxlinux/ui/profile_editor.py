@@ -1,0 +1,524 @@
+"""Editor de perfis VPN com sincronização imediata e auto-save."""
+
+from __future__ import annotations
+
+import shlex
+from copy import deepcopy
+from enum import Enum
+from typing import Callable, Optional, TypeVar
+from uuid import UUID
+
+from PySide6.QtCore import QSignalBlocker, QTimer, Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from snxlinux.core.models import (
+    AuthMethod,
+    GatewayInspectionResult,
+    IKEVersion,
+    TransportMode,
+    VPNProfile,
+)
+
+
+E = TypeVar("E", bound=Enum)
+
+
+def _coerce_enum(enum_cls: type[E], raw: object, default: E) -> E:
+    if isinstance(raw, enum_cls):
+        return raw
+    if raw is None:
+        return default
+    try:
+        return enum_cls(str(raw))
+    except ValueError:
+        return default
+
+
+def _parse_extra_args(text: str) -> list[str]:
+    stripped = text.strip()
+    if not stripped:
+        return []
+    try:
+        return shlex.split(stripped)
+    except ValueError:
+        return stripped.split()
+
+
+class ProfileEditorWidget(QFrame):
+    """Formulário completo do perfil VPN com sincronização e auto-save imediato."""
+
+    def __init__(
+        self,
+        on_profile_changed: Callable[[VPNProfile, str], None],
+        on_detect_gateway: Callable[[UUID], None],
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("EditorCard")
+        self._on_profile_changed = on_profile_changed
+        self._on_detect_gateway = on_detect_gateway
+
+        self._loading = False
+        self._current_profile: Optional[VPNProfile] = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(12)
+
+        # Estado vazio quando nenhum perfil está selecionado
+        self._empty_label = QLabel(
+            "Nenhum perfil selecionado. Clique em \"+ Novo Perfil\" na barra lateral para começar."
+        )
+        self._empty_label.setWordWrap(True)
+        self._empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._empty_label.setStyleSheet("color: #94A3B8; padding: 36px 16px;")
+        root.addWidget(self._empty_label)
+
+        self._form_container = QWidget()
+        form_root = QVBoxLayout(self._form_container)
+        form_root.setContentsMargins(0, 0, 0, 0)
+        form_root.setSpacing(12)
+
+        # Cabeçalho
+        header_row = QHBoxLayout()
+        header_title = QLabel("Configuração do Perfil")
+        header_title.setObjectName("SectionHeader")
+        header_row.addWidget(header_title)
+        header_row.addStretch(1)
+
+        self._saved_feedback = QLabel("Perfil salvo!")
+        self._saved_feedback.setStyleSheet("color: #4ADE80; font-weight: 700;")
+        self._saved_feedback.setVisible(False)
+        header_row.addWidget(self._saved_feedback)
+
+        self._save_btn = QPushButton("Salvar Alterações")
+        self._save_btn.setObjectName("PrimaryButton")
+        self._save_btn.clicked.connect(self._handle_explicit_save)
+        header_row.addWidget(self._save_btn)
+        form_root.addLayout(header_row)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        # Nome
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("Ex: VPN Corporativa")
+        form.addRow("Nome do Perfil:", self.name_edit)
+
+        # Servidor + Porta + Botão Detectar Servidor
+        server_row = QHBoxLayout()
+        server_row.setSpacing(8)
+        self.server_edit = QLineEdit()
+        self.server_edit.setPlaceholderText("vpn.empresa.com.br")
+        server_row.addWidget(self.server_edit, 1)
+
+        self.port_spin = QSpinBox()
+        self.port_spin.setRange(1, 65535)
+        self.port_spin.setValue(443)
+        self.port_spin.setFixedWidth(90)
+        server_row.addWidget(QLabel("Porta:"))
+        server_row.addWidget(self.port_spin)
+
+        self.detect_btn = QPushButton("Detectar Servidor")
+        self.detect_btn.clicked.connect(self._handle_detect_click)
+        server_row.addWidget(self.detect_btn)
+        form.addRow("Servidor:", server_row)
+
+        self._detect_banner = QLabel("")
+        self._detect_banner.setWordWrap(True)
+        self._detect_banner.setVisible(False)
+        self._detect_banner.setStyleSheet(
+            "background-color: #0F2942; border: 1px solid #0EA5E9; "
+            "border-radius: 6px; padding: 6px 10px; color: #BAE6FD; font-size: 12px;"
+        )
+        form.addRow("", self._detect_banner)
+
+        # Autenticação, Transporte e Versão IKE
+        self.auth_combo = QComboBox()
+        self.auth_combo.addItem("Automático", AuthMethod.AUTO.value)
+        self.auth_combo.addItem("Usuário e Senha", AuthMethod.PASSWORD.value)
+        self.auth_combo.addItem("Usuário, Senha + Token/OTP", AuthMethod.PASSWORD_WITH_OTP.value)
+        self.auth_combo.addItem("Certificado (.p12/.pfx)", AuthMethod.CERTIFICATE.value)
+        self.auth_combo.addItem("SAML / SSO", AuthMethod.SAML.value)
+        form.addRow("Autenticação:", self.auth_combo)
+
+        proto_row = QHBoxLayout()
+        proto_row.setSpacing(10)
+        self.transport_combo = QComboBox()
+        self.transport_combo.addItem("Automático", TransportMode.AUTO.value)
+        self.transport_combo.addItem("SSL / SNX", TransportMode.SSL.value)
+        self.transport_combo.addItem("IPsec", TransportMode.IPSEC.value)
+        proto_row.addWidget(self.transport_combo, 1)
+
+        proto_row.addWidget(QLabel("Versão IKE:"))
+        self.ike_combo = QComboBox()
+        self.ike_combo.addItem("Automático", IKEVersion.AUTO.value)
+        self.ike_combo.addItem("IKEv2 (Recomendado)", IKEVersion.V2.value)
+        self.ike_combo.addItem("IKEv1", IKEVersion.V1.value)
+        proto_row.addWidget(self.ike_combo, 1)
+        form.addRow("Protocolo:", proto_row)
+
+        # Usuário e Login Type
+        cred_row = QHBoxLayout()
+        cred_row.setSpacing(10)
+        self.username_edit = QLineEdit()
+        self.username_edit.setPlaceholderText("usuario.corporativo")
+        cred_row.addWidget(self.username_edit, 1)
+
+        cred_row.addWidget(QLabel("Login Type:"))
+        self.login_type_edit = QLineEdit()
+        self.login_type_edit.setPlaceholderText("vpn (padrão)")
+        cred_row.addWidget(self.login_type_edit, 1)
+        form.addRow("Usuário:", cred_row)
+
+        # Senha + Mostrar/Ocultar
+        pass_row = QHBoxLayout()
+        pass_row.setSpacing(8)
+        self.password_edit = QLineEdit()
+        self.password_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.password_edit.setPlaceholderText("Senha armazenada no Keyring")
+        pass_row.addWidget(self.password_edit, 1)
+
+        self._toggle_pass_btn = QPushButton("Mostrar")
+        self._toggle_pass_btn.setCheckable(True)
+        self._toggle_pass_btn.toggled.connect(self._toggle_password_visibility)
+        pass_row.addWidget(self._toggle_pass_btn)
+        form.addRow("Senha:", pass_row)
+
+        self.save_keyring_check = QCheckBox(
+            "Salvar senha com segurança no Keyring do Linux"
+        )
+        form.addRow("", self.save_keyring_check)
+
+        self.ignore_cert_check = QCheckBox(
+            "Ignorar validação do certificado SSL do servidor"
+        )
+        self.ignore_cert_check.setToolTip(
+            "Útil quando o gateway VPN corporativo usa certificado autoassinado "
+            "ou emitido por uma Autoridade Certificadora (CA) institucional não instalada no sistema."
+        )
+        form.addRow("", self.ignore_cert_check)
+
+        # Seletores de arquivo
+        self.cert_path_edit = self._add_file_picker(
+            form,
+            "Certificado (.p12/.pfx):",
+            "Selecionar Certificado Cliente",
+            "Certificados PKCS#12 (*.p12 *.pfx);;Todos os arquivos (*)",
+        )
+        self.ca_path_edit = self._add_file_picker(
+            form,
+            "CA Customizado:",
+            "Selecionar Certificado CA",
+            "Certificados CA (*.pem *.crt *.der);;Todos os arquivos (*)",
+        )
+        self.custom_conf_edit = self._add_file_picker(
+            form,
+            "Arquivo .conf Customizado:",
+            "Selecionar Arquivo de Configuração snx-rs",
+            "Arquivos de Configuração (*.conf);;Todos os arquivos (*)",
+        )
+
+        form_root.addLayout(form)
+
+        # Seção expansível Avançado
+        self._advanced_toggle = QPushButton("▸ Avançado")
+        self._advanced_toggle.setObjectName("SectionToggle")
+        self._advanced_toggle.setCheckable(True)
+        self._advanced_toggle.toggled.connect(self._toggle_advanced)
+        form_root.addWidget(self._advanced_toggle)
+
+        self._advanced_box = QWidget()
+        self._advanced_box.setVisible(False)
+        adv_form = QFormLayout(self._advanced_box)
+        adv_form.setContentsMargins(10, 6, 6, 4)
+        adv_form.setSpacing(8)
+
+        hc_row = QHBoxLayout()
+        hc_row.setSpacing(8)
+        self.hc_host_edit = QLineEdit()
+        self.hc_host_edit.setPlaceholderText("Ex: intranet.corp.local ou 10.0.0.10")
+        hc_row.addWidget(self.hc_host_edit, 1)
+        hc_row.addWidget(QLabel("Porta:"))
+        self.hc_port_spin = QSpinBox()
+        self.hc_port_spin.setRange(1, 65535)
+        self.hc_port_spin.setValue(443)
+        self.hc_port_spin.setFixedWidth(90)
+        hc_row.addWidget(self.hc_port_spin)
+        adv_form.addRow("Health-Check TCP:", hc_row)
+
+        self.ike_persist_check = QCheckBox("Manter sessão IKE persistente (ike-persist=true)")
+        adv_form.addRow("", self.ike_persist_check)
+
+        self.auto_reconnect_check = QCheckBox("Reconectar automaticamente em caso de queda (até 3x)")
+        adv_form.addRow("", self.auto_reconnect_check)
+
+        self.extra_args_edit = QLineEdit()
+        self.extra_args_edit.setPlaceholderText("Ex: --timeout 30")
+        adv_form.addRow("Argumentos extras:", self.extra_args_edit)
+
+        form_root.addWidget(self._advanced_box)
+        root.addWidget(self._form_container)
+
+        self._connect_auto_save_signals()
+        self.load_profile(None, None)
+
+    def _add_file_picker(
+        self,
+        form: QFormLayout,
+        label: str,
+        dialog_title: str,
+        file_filter: str,
+    ) -> QLineEdit:
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        edit = QLineEdit()
+        edit.setPlaceholderText("Nenhum arquivo selecionado")
+        row.addWidget(edit, 1)
+
+        browse_btn = QPushButton("Selecionar...")
+        browse_btn.clicked.connect(
+            lambda _checked=False, target=edit, t=dialog_title, f=file_filter: self._pick_file(
+                target, t, f
+            )
+        )
+        row.addWidget(browse_btn)
+
+        clear_btn = QPushButton("Limpar")
+        clear_btn.clicked.connect(lambda _checked=False, target=edit: target.clear())
+        row.addWidget(clear_btn)
+
+        form.addRow(label, row)
+        return edit
+
+    def _pick_file(self, target: QLineEdit, title: str, file_filter: str) -> None:
+        selected, _ = QFileDialog.getOpenFileName(self, title, "", file_filter)
+        if selected:
+            target.setText(selected)
+
+    def _connect_auto_save_signals(self) -> None:
+        for edit in (
+            self.name_edit,
+            self.server_edit,
+            self.username_edit,
+            self.login_type_edit,
+            self.password_edit,
+            self.cert_path_edit,
+            self.ca_path_edit,
+            self.custom_conf_edit,
+            self.hc_host_edit,
+            self.extra_args_edit,
+        ):
+            edit.textChanged.connect(self._emit_auto_save)
+
+        for spin in (self.port_spin, self.hc_port_spin):
+            spin.valueChanged.connect(self._emit_auto_save)
+
+        for combo in (self.auth_combo, self.transport_combo, self.ike_combo):
+            combo.currentIndexChanged.connect(self._emit_auto_save)
+
+        for check in (
+            self.save_keyring_check,
+            self.ignore_cert_check,
+            self.ike_persist_check,
+            self.auto_reconnect_check,
+        ):
+            check.toggled.connect(self._emit_auto_save)
+
+    def load_profile(
+        self,
+        profile: Optional[VPNProfile],
+        saved_password: Optional[str],
+    ) -> None:
+        """Sincroniza todos os campos imediatamente com o perfil selecionado."""
+        self._loading = True
+        try:
+            if profile is None:
+                self._current_profile = None
+                self._empty_label.setVisible(True)
+                self._form_container.setVisible(False)
+                return
+
+            self._current_profile = deepcopy(profile)
+            self._empty_label.setVisible(False)
+            self._form_container.setVisible(True)
+            self._detect_banner.setVisible(False)
+            self._detect_banner.setText("")
+
+            widgets = [
+                self.name_edit,
+                self.server_edit,
+                self.port_spin,
+                self.auth_combo,
+                self.transport_combo,
+                self.ike_combo,
+                self.username_edit,
+                self.login_type_edit,
+                self.password_edit,
+                self.save_keyring_check,
+                self.ignore_cert_check,
+                self.cert_path_edit,
+                self.ca_path_edit,
+                self.custom_conf_edit,
+                self.hc_host_edit,
+                self.hc_port_spin,
+                self.ike_persist_check,
+                self.auto_reconnect_check,
+                self.extra_args_edit,
+            ]
+            blockers = [QSignalBlocker(w) for w in widgets]
+            try:
+                self.name_edit.setText(profile.name)
+                self.server_edit.setText(profile.server_address)
+                self.port_spin.setValue(profile.port)
+
+                self._set_combo_value(self.auth_combo, profile.auth_method)
+                self._set_combo_value(self.transport_combo, profile.transport)
+                self._set_combo_value(self.ike_combo, profile.ike_version)
+
+                self.username_edit.setText(profile.username)
+                self.login_type_edit.setText(profile.login_type or "")
+                self.password_edit.setText(saved_password or "")
+
+                self.save_keyring_check.setChecked(profile.save_credentials_in_keyring)
+                self.ignore_cert_check.setChecked(profile.ignore_server_cert)
+
+                self.cert_path_edit.setText(profile.certificate_path or "")
+                self.ca_path_edit.setText(profile.ca_cert_path or "")
+                self.custom_conf_edit.setText(profile.custom_config_path or "")
+
+                self.hc_host_edit.setText(profile.health_check_host or "")
+                self.hc_port_spin.setValue(profile.health_check_port)
+                self.ike_persist_check.setChecked(profile.ike_persist)
+                self.auto_reconnect_check.setChecked(profile.auto_reconnect)
+                self.extra_args_edit.setText(" ".join(profile.extra_arguments))
+            finally:
+                del blockers
+        finally:
+            self._loading = False
+
+    @staticmethod
+    def _set_combo_value(combo: QComboBox, value: object) -> None:
+        target = value.value if isinstance(value, Enum) else value
+        idx = combo.findData(target)
+        combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+    def current_password(self) -> str:
+        return self.password_edit.text()
+
+    def build_profile_snapshot(self) -> Optional[VPNProfile]:
+        """Constrói um `VPNProfile` atualizado com os valores exatos na tela."""
+        if self._current_profile is None:
+            return None
+
+        profile = deepcopy(self._current_profile)
+        profile.name = self.name_edit.text().strip() or "Perfil VPN"
+        profile.server_address = self.server_edit.text().strip()
+        profile.port = int(self.port_spin.value())
+        profile.auth_method = _coerce_enum(
+            AuthMethod, self.auth_combo.currentData(), AuthMethod.AUTO
+        )
+        profile.transport = _coerce_enum(
+            TransportMode, self.transport_combo.currentData(), TransportMode.AUTO
+        )
+        profile.ike_version = _coerce_enum(
+            IKEVersion, self.ike_combo.currentData(), IKEVersion.AUTO
+        )
+        profile.username = self.username_edit.text().strip()
+        profile.login_type = self.login_type_edit.text().strip() or None
+        profile.save_credentials_in_keyring = self.save_keyring_check.isChecked()
+        profile.ignore_server_cert = self.ignore_cert_check.isChecked()
+        profile.certificate_path = self.cert_path_edit.text().strip() or None
+        profile.ca_cert_path = self.ca_path_edit.text().strip() or None
+        profile.custom_config_path = self.custom_conf_edit.text().strip() or None
+        profile.health_check_host = self.hc_host_edit.text().strip() or None
+        profile.health_check_port = int(self.hc_port_spin.value())
+        profile.ike_persist = self.ike_persist_check.isChecked()
+        profile.auto_reconnect = self.auto_reconnect_check.isChecked()
+        profile.extra_arguments = _parse_extra_args(self.extra_args_edit.text())
+        self._current_profile = deepcopy(profile)
+        return profile
+
+    def show_gateway_result(
+        self,
+        profile_id: UUID,
+        result: GatewayInspectionResult,
+    ) -> None:
+        self.detect_btn.setEnabled(True)
+        self.detect_btn.setText("Detectar Servidor")
+
+        if self._current_profile is None or self._current_profile.id != profile_id:
+            return
+
+        self._detect_banner.setVisible(True)
+        if not result.success:
+            err_msg = result.error.message if result.error else "Falha ao detectar servidor."
+            self._detect_banner.setStyleSheet(
+                "background-color: #2A161B; border: 1px solid #EF4444; "
+                "border-radius: 6px; padding: 6px 10px; color: #FECACA; font-size: 12px;"
+            )
+            self._detect_banner.setText(err_msg)
+            return
+
+        methods_txt = ", ".join(result.detected_methods) if result.detected_methods else "Não especificados"
+        login_txt = ", ".join(result.login_types) if result.login_types else "vpn (padrão)"
+        self._detect_banner.setStyleSheet(
+            "background-color: #0F2942; border: 1px solid #0EA5E9; "
+            "border-radius: 6px; padding: 6px 10px; color: #BAE6FD; font-size: 12px;"
+        )
+        self._detect_banner.setText(
+            f"Métodos detectados: {methods_txt}  |  Login Types: {login_txt}"
+        )
+
+        if result.suggested_login_type and not self.login_type_edit.text().strip():
+            blocker = QSignalBlocker(self.login_type_edit)
+            self.login_type_edit.setText(result.suggested_login_type)
+            del blocker
+            self._emit_auto_save()
+
+    def _emit_auto_save(self, *_args: object) -> None:
+        if self._loading or self._current_profile is None:
+            return
+        updated = self.build_profile_snapshot()
+        if updated is not None:
+            self._on_profile_changed(updated, self.password_edit.text())
+
+    def _handle_explicit_save(self) -> None:
+        if self._current_profile is None:
+            return
+        updated = self.build_profile_snapshot()
+        if updated is not None:
+            self._on_profile_changed(updated, self.password_edit.text())
+            self._saved_feedback.setVisible(True)
+            QTimer.singleShot(2500, lambda: self._saved_feedback.setVisible(False))
+
+    def _handle_detect_click(self) -> None:
+        if self._current_profile is None:
+            return
+        self._emit_auto_save()
+        self.detect_btn.setEnabled(False)
+        self.detect_btn.setText("Detectando...")
+        self._on_detect_gateway(self._current_profile.id)
+
+    def _toggle_password_visibility(self, visible: bool) -> None:
+        self.password_edit.setEchoMode(
+            QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
+        )
+        self._toggle_pass_btn.setText("Ocultar" if visible else "Mostrar")
+
+    def _toggle_advanced(self, expanded: bool) -> None:
+        self._advanced_box.setVisible(expanded)
+        self._advanced_toggle.setText("▾ Avançado" if expanded else "▸ Avançado")
