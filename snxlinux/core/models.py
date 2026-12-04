@@ -35,6 +35,15 @@ class IKEVersion(str, Enum):
     V1 = "1"
 
 
+class IPsecTransportType(str, Enum):
+    """Tipo de transporte IPsec para snx-rs."""
+
+    AUTO = "auto"
+    UDP = "udp"
+    TCPT = "tcpt"
+    KERNEL = "kernel"
+
+
 class LogLevel(str, Enum):
     """Níveis de log exibidos no painel de diagnóstico."""
 
@@ -128,10 +137,16 @@ class VPNProfile:
     health_check_host: Optional[str] = None
     health_check_port: int = 443
     save_credentials_in_keyring: bool = True
-    ike_persist: bool = True
+    ike_persist: bool = False
     auto_reconnect: bool = True
     auto_reconnect_persistent: bool = False
     auto_reconnect_interval_minutes: int = 30
+    additional_routes: list[str] = field(default_factory=list)
+    mtu: Optional[int] = 1350
+    ipsec_transport_type: IPsecTransportType = IPsecTransportType.AUTO
+    set_routing_domains: bool = True
+    default_route: bool = False
+    disable_ipv6: bool = False
     extra_arguments: list[str] = field(default_factory=list)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     last_connected_at: Optional[datetime] = None
@@ -140,12 +155,22 @@ class VPNProfile:
         self.auth_method = _parse_enum(AuthMethod, self.auth_method, AuthMethod.AUTO)
         self.transport = _parse_enum(TransportMode, self.transport, TransportMode.AUTO)
         self.ike_version = _parse_enum(IKEVersion, self.ike_version, IKEVersion.AUTO)
+        self.ipsec_transport_type = _parse_enum(
+            IPsecTransportType,
+            self.ipsec_transport_type,
+            IPsecTransportType.AUTO,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         """Serializa o perfil para dicionário JSON seguro (nunca inclui senhas)."""
         auth_val = self.auth_method.value if isinstance(self.auth_method, Enum) else str(self.auth_method)
         transport_val = self.transport.value if isinstance(self.transport, Enum) else str(self.transport)
         ike_val = self.ike_version.value if isinstance(self.ike_version, Enum) else str(self.ike_version)
+        ipsec_tp_val = (
+            self.ipsec_transport_type.value
+            if isinstance(self.ipsec_transport_type, Enum)
+            else str(self.ipsec_transport_type)
+        )
         return {
             "id": str(self.id),
             "name": self.name,
@@ -167,6 +192,12 @@ class VPNProfile:
             "auto_reconnect": self.auto_reconnect,
             "auto_reconnect_persistent": self.auto_reconnect_persistent,
             "auto_reconnect_interval_minutes": self.auto_reconnect_interval_minutes,
+            "additional_routes": list(self.additional_routes),
+            "mtu": self.mtu,
+            "ipsec_transport_type": ipsec_tp_val,
+            "set_routing_domains": self.set_routing_domains,
+            "default_route": self.default_route,
+            "disable_ipv6": self.disable_ipv6,
             "extra_arguments": list(self.extra_arguments),
             "created_at": self.created_at.isoformat(),
             "last_connected_at": (
@@ -183,6 +214,25 @@ class VPNProfile:
             if isinstance(raw_extra, list)
             else []
         )
+        raw_routes = data.get("additional_routes")
+        if isinstance(raw_routes, list):
+            routes = [str(item).strip() for item in raw_routes if str(item).strip()]
+        elif isinstance(raw_routes, str):
+            routes = [
+                part.strip()
+                for part in raw_routes.replace(";", ",").split(",")
+                if part.strip()
+            ]
+        else:
+            routes = []
+
+        if "mtu" not in data:
+            mtu_val: Optional[int] = 1350
+        elif data.get("mtu") is None or str(data.get("mtu")).strip() == "":
+            mtu_val = None
+        else:
+            mtu_val = _parse_int(data.get("mtu"), default=1350, min_val=576, max_val=9000)
+
         created_at = _parse_datetime(
             data.get("created_at"),
             default=datetime.now(timezone.utc),
@@ -206,7 +256,7 @@ class VPNProfile:
             health_check_host=_opt_str(data.get("health_check_host")),
             health_check_port=_parse_int(data.get("health_check_port"), default=443),
             save_credentials_in_keyring=bool(data.get("save_credentials_in_keyring", True)),
-            ike_persist=bool(data.get("ike_persist", True)),
+            ike_persist=bool(data.get("ike_persist", False)),
             auto_reconnect=bool(data.get("auto_reconnect", True)),
             auto_reconnect_persistent=bool(data.get("auto_reconnect_persistent", False)),
             auto_reconnect_interval_minutes=_parse_int(
@@ -215,6 +265,16 @@ class VPNProfile:
                 min_val=1,
                 max_val=1440,
             ),
+            additional_routes=routes,
+            mtu=mtu_val,
+            ipsec_transport_type=_parse_enum(
+                IPsecTransportType,
+                data.get("ipsec_transport_type"),
+                IPsecTransportType.AUTO,
+            ),
+            set_routing_domains=bool(data.get("set_routing_domains", True)),
+            default_route=bool(data.get("default_route", False)),
+            disable_ipv6=bool(data.get("disable_ipv6", False)),
             extra_arguments=extra_args,
             created_at=created_at,
             last_connected_at=_parse_datetime(data.get("last_connected_at"), default=None),

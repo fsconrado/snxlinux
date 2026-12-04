@@ -21,6 +21,7 @@ from snxlinux.core.models import (
     ConnectionState,
     ConnectionStatus,
     IKEVersion,
+    IPsecTransportType,
     TransportMode,
     VPNAppError,
 )
@@ -164,6 +165,15 @@ def test_profile_switching_sync_and_autosave(tmp_path: Path) -> None:
         win._editor.ike_combo.setCurrentIndex(1)  # V2
         win._editor.auto_reconnect_persistent_check.setChecked(True)
         win._editor.auto_reconnect_interval_spin.setValue(15)
+        win._editor.routes_edit.setText("10.0.0.10, 192.168.10.0/24")
+        win._editor.mtu_auto_btn.click()
+        assert win._editor.mtu_edit.text() == ""
+        win._editor.mtu_1350_btn.click()
+        assert win._editor.mtu_edit.text() == "1350"
+        win._editor.ipsec_transport_combo.setCurrentIndex(1)  # UDP
+        win._editor.set_routing_domains_check.setChecked(False)
+        win._editor.default_route_check.setChecked(True)
+        win._editor.disable_ipv6_check.setChecked(True)
 
         reloaded = ProfileRepository(tmp_path / "profiles.json").load_all()
         reloaded_a = next(p for p in reloaded if p.id == p1.id)
@@ -174,6 +184,12 @@ def test_profile_switching_sync_and_autosave(tmp_path: Path) -> None:
         assert reloaded_a.ike_version == IKEVersion.V2
         assert reloaded_a.auto_reconnect_persistent is True
         assert reloaded_a.auto_reconnect_interval_minutes == 15
+        assert reloaded_a.additional_routes == ["10.0.0.10", "192.168.10.0/24"]
+        assert reloaded_a.mtu == 1350
+        assert reloaded_a.ipsec_transport_type == IPsecTransportType.UDP
+        assert reloaded_a.set_routing_domains is False
+        assert reloaded_a.default_route is True
+        assert reloaded_a.disable_ipv6 is True
         assert reloaded_b.server_address == "vpn-b.empresa.com"
         assert reloaded_b.auto_reconnect_persistent is False
 

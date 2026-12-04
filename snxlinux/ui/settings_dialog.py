@@ -1,11 +1,14 @@
-"""Janela de configurações globais do SNXLinux."""
+"""Janela de configurações globais e aba Sobre/Créditos do SNXLinux."""
 
 from __future__ import annotations
 
 import os
 from copy import deepcopy
+from pathlib import Path
 from typing import Callable, Optional
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -18,15 +21,17 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from snxlinux import APP_NAME, __version__
 from snxlinux.core.models import AppSettings, SystemDiagnostics
 
 
 class SettingsDialog(QDialog):
-    """Configurações de binário, simulação, monitoramento, sistema e e-mail."""
+    """Configurações de binário, monitoramento, e-mail SMTP e seção Sobre."""
 
     def __init__(
         self,
@@ -36,12 +41,13 @@ class SettingsDialog(QDialog):
         on_test_email: Optional[
             Callable[[AppSettings, Optional[str], Callable[[bool, str], None]], None]
         ] = None,
+        initial_tab: int = 0,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Configurações do SNXLinux")
+        self.setWindowTitle(f"Configurações do {APP_NAME}")
         self.setModal(True)
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(580)
 
         self._settings = deepcopy(settings)
         self._on_test_snxctl = on_test_snxctl
@@ -49,12 +55,43 @@ class SettingsDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
-        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setContentsMargins(18, 18, 18, 18)
+
+        self.tab_widget = QTabWidget()
+        self.tab_widget.addTab(self._build_general_tab(), "Geral")
+        self.tab_widget.addTab(
+            self._build_email_tab(saved_smtp_password),
+            "E-mail (SMTP)",
+        )
+        self.tab_widget.addTab(self._build_about_tab(), "Sobre")
+
+        if 0 <= initial_tab < self.tab_widget.count():
+            self.tab_widget.setCurrentIndex(initial_tab)
+
+        layout.addWidget(self.tab_widget, 1)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel_btn = QPushButton("Cancelar")
+        cancel_btn.clicked.connect(self.reject)
+        buttons.addWidget(cancel_btn)
+
+        save_btn = QPushButton("Salvar Configurações")
+        save_btn.setObjectName("PrimaryButton")
+        save_btn.setDefault(True)
+        save_btn.clicked.connect(self.accept)
+        buttons.addWidget(save_btn)
+        layout.addLayout(buttons)
+
+    def _build_general_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setSpacing(12)
+        layout.setContentsMargins(16, 16, 16, 16)
 
         form = QFormLayout()
         form.setSpacing(10)
 
-        # Caminho customizado do snxctl + botão Testar
         path_row = QHBoxLayout()
         self._snxctl_edit = QLineEdit(self._settings.custom_snxctl_path or "")
         self._snxctl_edit.setPlaceholderText("Detecção automática (PATH / /usr/local/bin)")
@@ -75,7 +112,6 @@ class SettingsDialog(QDialog):
         self._test_result_label.setVisible(False)
         form.addRow("", self._test_result_label)
 
-        # Intervalo do monitor
         self._interval_combo = QComboBox()
         self._interval_combo.addItem("3 segundos", 3)
         self._interval_combo.addItem("5 segundos (Padrão)", 5)
@@ -86,7 +122,6 @@ class SettingsDialog(QDialog):
 
         layout.addLayout(form)
 
-        # Toggles gerais
         self._mock_check = QCheckBox("Modo Simulação (MockVPNBackend)")
         self._mock_check.setChecked(self._settings.mock_mode)
         if os.environ.get("SNXLINUX_MOCK") == "1":
@@ -109,11 +144,14 @@ class SettingsDialog(QDialog):
         self._autostart_check.setChecked(self._settings.autostart)
         layout.addWidget(self._autostart_check)
 
-        # Separador + Notificação por E-mail ao receber IP
-        sep = QFrame()
-        sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet("color: #24324D;")
-        layout.addWidget(sep)
+        layout.addStretch(1)
+        return tab
+
+    def _build_email_tab(self, saved_smtp_password: Optional[str]) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setSpacing(12)
+        layout.setContentsMargins(16, 16, 16, 16)
 
         email_title = QLabel("Notificação por E-mail ao Receber IP")
         email_title.setObjectName("SectionHeader")
@@ -180,22 +218,89 @@ class SettingsDialog(QDialog):
         email_form.addRow("", test_email_row)
 
         layout.addLayout(email_form)
-        self._update_email_fields_enabled()
-
         layout.addStretch(1)
+        self._update_email_fields_enabled()
+        return tab
 
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-        cancel_btn = QPushButton("Cancelar")
-        cancel_btn.clicked.connect(self.reject)
-        buttons.addWidget(cancel_btn)
+    def _build_about_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setSpacing(14)
+        layout.setContentsMargins(20, 20, 20, 20)
 
-        save_btn = QPushButton("Salvar Configurações")
-        save_btn.setObjectName("PrimaryButton")
-        save_btn.setDefault(True)
-        save_btn.clicked.connect(self.accept)
-        buttons.addWidget(save_btn)
-        layout.addLayout(buttons)
+        header = QHBoxLayout()
+        header.setSpacing(14)
+
+        icon_path = Path(__file__).resolve().parent.parent.parent / "assets" / "snxlinux.png"
+        if icon_path.is_file():
+            icon_lbl = QLabel()
+            px = QPixmap(str(icon_path)).scaled(
+                64,
+                64,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            icon_lbl.setPixmap(px)
+            header.addWidget(icon_lbl)
+
+        title_col = QVBoxLayout()
+        title_col.setSpacing(4)
+        name_lbl = QLabel(f"{APP_NAME}  v{__version__}")
+        name_lbl.setStyleSheet("color: #F8FAFC; font-size: 18px; font-weight: 700;")
+        title_col.addWidget(name_lbl)
+
+        desc_lbl = QLabel(
+            "Gerenciador gráfico nativo para Linux da VPN Check Point utilizando snx-rs e snxctl."
+        )
+        desc_lbl.setWordWrap(True)
+        desc_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        title_col.addWidget(desc_lbl)
+        header.addLayout(title_col, 1)
+        layout.addLayout(header)
+
+        credits_card = QFrame()
+        credits_card.setObjectName("AboutCard")
+        card_layout = QVBoxLayout(credits_card)
+        card_layout.setContentsMargins(14, 12, 14, 12)
+        card_layout.setSpacing(8)
+
+        author_lbl = QLabel("<b>Créditos:</b> Desenvolvido por Fabiano Santos Conrado")
+        author_lbl.setStyleSheet("color: #E2E8F0; font-size: 13px;")
+        card_layout.addWidget(author_lbl)
+
+        links_lbl = QLabel(
+            '<b>GitHub:</b> <a href="https://github.com/fsconrado/snxlinux" '
+            'style="color: #38BDF8;">github.com/fsconrado/snxlinux</a><br>'
+            '<b>Contato Profissional:</b> <a href="https://github.com/fsconrado" '
+            'style="color: #38BDF8;">github.com/fsconrado</a>'
+        )
+        links_lbl.setOpenExternalLinks(True)
+        links_lbl.setStyleSheet("color: #CBD5E1; font-size: 12px;")
+        card_layout.addWidget(links_lbl)
+
+        layout.addWidget(credits_card)
+
+        support_card = QFrame()
+        support_card.setObjectName("AboutCard")
+        support_layout = QVBoxLayout(support_card)
+        support_layout.setContentsMargins(14, 12, 14, 12)
+        support_layout.setSpacing(4)
+
+        support_title = QLabel("Apoie o Projeto")
+        support_title.setStyleSheet("color: #F1F5F9; font-weight: 700; font-size: 13px;")
+        support_layout.addWidget(support_title)
+
+        self.donation_label = QLabel(
+            "Espaço reservado para chave Pix / doações — contribuições ajudam a manter "
+            "o desenvolvimento contínuo para Linux e macOS."
+        )
+        self.donation_label.setWordWrap(True)
+        self.donation_label.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        support_layout.addWidget(self.donation_label)
+
+        layout.addWidget(support_card)
+        layout.addStretch(1)
+        return tab
 
     def result_settings(self) -> AppSettings:
         custom_path = self._snxctl_edit.text().strip() or None

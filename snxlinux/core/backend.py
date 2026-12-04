@@ -63,11 +63,65 @@ _FLAG_PARSE_HINTS = (
     "usage:",
 )
 
+_ANSI_STRIP_RE = re.compile(
+    r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"
+)
+
+_STUCK_SESSION_MARKERS = (
+    "another connection is already in progress",
+    "already connected",
+    "already in progress",
+    "já está conectado",
+    "ja esta conectado",
+    "outra conexão já está em andamento",
+)
+
+_NOISE_LINE_MARKERS = (
+    "disabling all certificate checks",
+    "iniciando conexão via pty",
+)
+
+
+def _extract_clean_error_summary(output: str) -> str:
+    """Remove ANSI e ruído para exibir a mensagem real de erro de forma legível."""
+    cleaned = _ANSI_STRIP_RE.sub("", output).strip()
+    if not cleaned:
+        return "Erro desconhecido ao executar snxctl."
+
+    useful_lines: list[str] = []
+    for line in cleaned.splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        lowered = text.lower()
+        if any(noise in lowered for noise in _NOISE_LINE_MARKERS):
+            continue
+        useful_lines.append(text)
+
+    if not useful_lines:
+        return cleaned.splitlines()[-1].strip()[:350]
+
+    for idx, line in enumerate(useful_lines):
+        if line.lower().startswith(("error:", "erro:", "fatal:")):
+            snippet = " ".join(useful_lines[idx : idx + 3])
+            return snippet[:350]
+
+    return " ".join(useful_lines[-3:])[:350]
+
 
 def classify_snx_error(output: str) -> VPNAppError:
     """Classifica erros do `snxctl` / `snx-rs` com diagnóstico amigável em PT-BR."""
-    raw = output.strip()
+    raw = _ANSI_STRIP_RE.sub("", output).strip()
     lowered = raw.lower()
+
+    if any(marker in lowered for marker in _STUCK_SESSION_MARKERS):
+        return VPNAppError(
+            code="session_stuck",
+            title="Sessão presa no daemon snx-rs",
+            message=_extract_clean_error_summary(raw),
+            suggestion="sudo systemctl restart snx-rs",
+            raw_details=raw or None,
+        )
 
     daemon_markers = (
         "sem conexão ao serviço",
@@ -131,11 +185,11 @@ def classify_snx_error(output: str) -> VPNAppError:
             raw_details=raw or None,
         )
 
-    summary = raw.splitlines()[-1].strip() if raw else "Erro desconhecido ao executar snxctl."
+    summary = _extract_clean_error_summary(raw)
     return VPNAppError(
         code="connection_failed",
         title="Falha na conexão VPN",
-        message=summary[:300],
+        message=summary,
         suggestion="Consulte o painel de logs para detalhes completos da execução.",
         raw_details=raw or None,
     )
@@ -281,6 +335,7 @@ class SnxRsBackend:
         self._last_config_path: Optional[Path] = None
         self._active_proc: Optional[subprocess.Popen[bytes]] = None
         self._cancel_event = threading.Event()
+        self._stuck_retry_delay: float = 1.0
 
     def set_custom_snxctl_path(self, path: Optional[str]) -> None:
         self._custom_snxctl_path = path.strip() if path and path.strip() else None
@@ -633,6 +688,44 @@ class SnxRsBackend:
                 title="Conexão cancelada",
                 message="A tentativa de conexão foi cancelada pelo usuário.",
             )
+
+        if returncode != 0 and any(
+            marker in sanitized_output.lower()
+            for marker in ("another connection is already in progress", "already connected")
+        ):
+            on_log(
+                LogLevel.WARNING,
+                "Sessão presa detectada no daemon; executando snxctl disconnect e tentando novamente...",
+            )
+            on_status("Limpando sessão presa no daemon...")
+            try:
+                await self._run_subcommand_with_config(snxctl_path, "disconnect")
+            except Exception:
+                pass
+            await asyncio.sleep(self._stuck_retry_delay)
+            if self._cancel_event.is_set():
+                raise VPNAppError(
+                    code="cancelled",
+                    title="Conexão cancelada",
+                    message="A tentativa de conexão foi cancelada pelo usuário.",
+                )
+
+            on_status(f"Reconectando a {normalize_server_target(profile.server_address, profile.port)}...")
+            returncode, pty_output = await asyncio.to_thread(
+                self._run_connect_pty,
+                cmd,
+                password,
+                emit_log,
+                emit_status,
+                request_mfa,
+            )
+            sanitized_output = self._sanitizer.sanitize(pty_output)
+            if self._cancel_event.is_set():
+                raise VPNAppError(
+                    code="cancelled",
+                    title="Conexão cancelada",
+                    message="A tentativa de conexão foi cancelada pelo usuário.",
+                )
 
         if returncode != 0:
             raise classify_snx_error(sanitized_output)

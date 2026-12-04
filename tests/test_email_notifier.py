@@ -62,15 +62,15 @@ async def test_email_notifier_starttls_and_ssl(monkeypatch) -> None:
     notifier = EmailNotifier()
     session = ActiveSessionInfo(
         profile_id=__import__("uuid").uuid4(),
-        profile_name="UFAL",
-        gateway_address="vpn.nti.ufal.br",
-        assigned_ip="172.26.0.42",
+        profile_name="Empresa",
+        gateway_address="vpn.empresa.com.br",
+        assigned_ip="10.200.0.42",
         interface_name="snx-xfrm",
     )
 
     cfg_tls = AppSettings(
         email_notify_on_ip=True,
-        email_recipient="destino@ufal.br",
+        email_recipient="destino@empresa.com",
         smtp_host="smtp.gmail.com",
         smtp_port=587,
         smtp_use_tls=True,
@@ -84,15 +84,15 @@ async def test_email_notifier_starttls_and_ssl(monkeypatch) -> None:
     assert port == 587
     assert tls_started is True
     assert pwd == "app-pass-123"
-    assert msg["To"] == "destino@ufal.br"
+    assert msg["To"] == "destino@empresa.com"
     assert msg["From"] == "bot@gmail.com"
-    assert "172.26.0.42" in msg["Subject"]
-    assert "172.26.0.42" in msg.get_content()
+    assert "10.200.0.42" in msg["Subject"]
+    assert "10.200.0.42" in msg.get_content()
 
     # Porta 465 usa SMTP_SSL sem starttls
     cfg_ssl = AppSettings(
         email_notify_on_ip=True,
-        email_recipient="destino@ufal.br",
+        email_recipient="destino@empresa.com",
         smtp_host="smtp.gmail.com",
         smtp_port=465,
         smtp_use_tls=True,
@@ -140,7 +140,7 @@ async def test_vpn_store_sends_ip_email_once_and_keeps_password_out_of_json(
     assert "SenhaSMTPUltraSecreta" not in raw_settings
     assert creds.get_smtp_password() == "SenhaSMTPUltraSecreta"
 
-    profile = store.create_profile("UFAL", "vpn.nti.ufal.br")
+    profile = store.create_profile("Empresa", "vpn.empresa.com.br")
     await store.connect(profile.id)
     assert store.state.status == ConnectionStatus.CONNECTED
     assert store.state.session is not None
@@ -223,3 +223,14 @@ def test_settings_dialog_email_fields() -> None:
     assert res.smtp_username == "bot@exemplo.com"
     assert dlg.smtp_password() == "secret-app-password"
     dlg.close()
+
+    about_dlg = SettingsDialog(
+        settings=cfg,
+        on_test_snxctl=lambda _p, _cb: None,
+        initial_tab=2,
+    )
+    assert about_dlg.tab_widget.currentIndex() == 2
+    about_text = " ".join(lbl.text() for lbl in about_dlg.findChildren(type(about_dlg.donation_label)))
+    assert "Fabiano Santos Conrado" in about_text
+    assert "github.com/fsconrado/snxlinux" in about_text
+    about_dlg.close()
