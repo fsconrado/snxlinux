@@ -97,14 +97,14 @@ QLabel#MetricValue {
 QLineEdit, QSpinBox, QComboBox {
     background-color: #0B1324;
     color: #F8FAFC;
-    border: 1px solid #2A3A59;
+    border: 1px solid #475569;
     border-radius: 7px;
     padding: 6px 10px;
     min-height: 22px;
 }
 
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus {
-    border: 1px solid #38BDF8;
+    border: 1.5px solid #38BDF8;
 }
 
 QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled {
@@ -253,5 +253,36 @@ QScrollArea {
 
 QScrollArea > QWidget > QWidget {
     background-color: transparent;
+}
+
+QTabWidget::pane {
+    border: 1px solid #24324D;
+    border-radius: 10px;
+    background-color: #131E36;
+    top: -1px;
+}
+
+QTabBar::tab {
+    background-color: #0F172A;
+    color: #94A3B8;
+    border: 1px solid #24324D;
+    border-bottom: none;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+    padding: 8px 16px;
+    margin-right: 4px;
+    font-weight: 600;
+}
+
+QTabBar::tab:selected {
+    background-color: #131E36;
+    color: #F8FAFC;
+    border-color: #38BDF8;
+}
+
+QFrame#AboutCard {
+    background-color: #0E172B;
+    border: 1px solid #2A3A59;
+    border-radius: 10px;
 }
 """

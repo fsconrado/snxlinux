@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
+import re
 from pathlib import Path
 from typing import Optional
 
-from snxlinux.core.models import IKEVersion, TransportMode, VPNProfile
+from snxlinux.core.models import (
+    IKEVersion,
+    IPsecTransportType,
+    TransportMode,
+    VPNProfile,
+)
 
 
 def normalize_server_target(server_address: str, port: int = 443) -> str:
@@ -25,6 +32,32 @@ def normalize_server_target(server_address: str, port: int = 443) -> str:
     if port != 443 and ":" not in host:
         return f"{host}:{port}"
     return host
+
+
+def normalize_routes(routes: list[str]) -> list[str]:
+    """Normaliza rotas adicionais convertendo IPv4 sem máscara em `/32`."""
+    normalized: list[str] = []
+    seen: set[str] = set()
+
+    for raw_item in routes:
+        for token in re.split(r"[,;\s]+", raw_item.strip()):
+            entry = token.strip()
+            if not entry:
+                continue
+
+            if "/" not in entry:
+                try:
+                    addr = ipaddress.ip_address(entry)
+                    suffix = "/32" if isinstance(addr, ipaddress.IPv4Address) else "/128"
+                    entry = f"{addr}{suffix}"
+                except ValueError:
+                    pass
+
+            if entry not in seen:
+                seen.add(entry)
+                normalized.append(entry)
+
+    return normalized
 
 
 class SnxConfigGenerator:
@@ -72,9 +105,27 @@ class SnxConfigGenerator:
         elif profile.ike_version == IKEVersion.V1:
             lines.append("ike-version=1")
 
+        if profile.ipsec_transport_type != IPsecTransportType.AUTO:
+            lines.append(f"transport-type={profile.ipsec_transport_type.value}")
+
+        if profile.mtu is not None and profile.mtu > 0:
+            lines.append(f"mtu={profile.mtu}")
+
+        routes = normalize_routes(profile.additional_routes)
+        if routes:
+            lines.append(f"add-routes={','.join(routes)}")
+
+        if profile.set_routing_domains:
+            lines.append("set-routing-domains=true")
+
+        if profile.default_route:
+            lines.append("default-route=true")
+
+        if profile.disable_ipv6:
+            lines.append("disable-ipv6=true")
+
         if profile.ike_persist:
             lines.append("ike-persist=true")
-            lines.append("ike-lifetime=604800")
 
         lines.append("log-level=info")
         return "\n".join(lines) + "\n"

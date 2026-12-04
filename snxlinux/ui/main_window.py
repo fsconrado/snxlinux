@@ -148,8 +148,14 @@ class MainWindow(QMainWindow):
         self._compact_settings_btn = QPushButton("⚙")
         self._compact_settings_btn.setToolTip("Configurações")
         self._compact_settings_btn.setFixedWidth(38)
-        self._compact_settings_btn.clicked.connect(self.open_settings_dialog)
+        self._compact_settings_btn.clicked.connect(lambda: self.open_settings_dialog(0))
         compact_layout.addWidget(self._compact_settings_btn)
+
+        self._compact_about_btn = QPushButton("i")
+        self._compact_about_btn.setToolTip("Sobre o SNXLinux")
+        self._compact_about_btn.setFixedWidth(34)
+        self._compact_about_btn.clicked.connect(lambda: self.open_settings_dialog(2))
+        compact_layout.addWidget(self._compact_about_btn)
 
         right_layout.addWidget(self._compact_bar)
 
@@ -163,6 +169,12 @@ class MainWindow(QMainWindow):
         expanded_label.setStyleSheet("color: #94A3B8; font-size: 12px; font-weight: 600;")
         expanded_layout.addWidget(expanded_label)
         expanded_layout.addStretch(1)
+
+        self._expanded_about_btn = QPushButton("i")
+        self._expanded_about_btn.setToolTip("Sobre o SNXLinux")
+        self._expanded_about_btn.setFixedWidth(34)
+        self._expanded_about_btn.clicked.connect(lambda: self.open_settings_dialog(2))
+        expanded_layout.addWidget(self._expanded_about_btn)
 
         self._collapse_btn = QPushButton("Modo Compacto ▴")
         self._collapse_btn.clicked.connect(lambda: self.set_compact_mode(True))
@@ -287,12 +299,13 @@ class MainWindow(QMainWindow):
             total = max(400, sum(sizes))
             self._splitter.setSizes([int(total * 0.55), int(total * 0.45)])
 
-    def open_settings_dialog(self) -> None:
+    def open_settings_dialog(self, initial_tab: int = 0) -> None:
         dialog = SettingsDialog(
             settings=self._store.settings,
             on_test_snxctl=self._test_snxctl_async,
             saved_smtp_password=self._store.get_smtp_password(),
             on_test_email=self._test_email_async,
+            initial_tab=initial_tab,
             parent=self,
         )
         if dialog.exec():

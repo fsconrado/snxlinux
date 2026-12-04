@@ -28,6 +28,7 @@ from snxlinux.core.models import (
     AuthMethod,
     GatewayInspectionResult,
     IKEVersion,
+    IPsecTransportType,
     TransportMode,
     VPNProfile,
 )
@@ -261,7 +262,60 @@ class ProfileEditorWidget(QFrame):
         adv_form.addRow("Health-Check TCP:", hc_row)
 
         self.ike_persist_check = QCheckBox("Manter sessão IKE persistente (ike-persist=true)")
+        self.ike_persist_check.setToolTip(
+            "Desativado por padrão para evitar loops de IKE SA expired e quedas por timeout."
+        )
         adv_form.addRow("", self.ike_persist_check)
+
+        # Rotas adicionais, MTU e transporte IPsec (conflito Wi-Fi / rede)
+        self.routes_edit = QLineEdit()
+        self.routes_edit.setPlaceholderText("ex: 10.0.0.10/32, 192.168.10.0/24")
+        self.routes_edit.setToolTip(
+            "CIDRs separados por vírgula. IPs sem máscara são normalizados para /32 automaticamente "
+            "(útil quando a faixa da empresa conflita com o Wi-Fi local)."
+        )
+        adv_form.addRow("Rotas adicionais:", self.routes_edit)
+
+        mtu_row = QHBoxLayout()
+        mtu_row.setSpacing(6)
+        self.mtu_edit = QLineEdit()
+        self.mtu_edit.setPlaceholderText("Auto")
+        self.mtu_edit.setFixedWidth(100)
+        mtu_row.addWidget(self.mtu_edit)
+
+        self.mtu_1350_btn = QPushButton("1350")
+        self.mtu_1350_btn.setToolTip("Define MTU recomendado de 1350 bytes")
+        self.mtu_1350_btn.clicked.connect(lambda: self.mtu_edit.setText("1350"))
+        mtu_row.addWidget(self.mtu_1350_btn)
+
+        self.mtu_auto_btn = QPushButton("Auto")
+        self.mtu_auto_btn.setToolTip("Usa MTU padrão do sistema")
+        self.mtu_auto_btn.clicked.connect(lambda: self.mtu_edit.clear())
+        mtu_row.addWidget(self.mtu_auto_btn)
+        mtu_row.addStretch(1)
+        adv_form.addRow("MTU do Túnel:", mtu_row)
+
+        self.ipsec_transport_combo = QComboBox()
+        self.ipsec_transport_combo.addItem("Automático", IPsecTransportType.AUTO.value)
+        self.ipsec_transport_combo.addItem("UDP", IPsecTransportType.UDP.value)
+        self.ipsec_transport_combo.addItem("TCP (tcpt)", IPsecTransportType.TCPT.value)
+        self.ipsec_transport_combo.addItem("Kernel", IPsecTransportType.KERNEL.value)
+        adv_form.addRow("Transporte IPsec:", self.ipsec_transport_combo)
+
+        self.set_routing_domains_check = QCheckBox(
+            "Aplicar domínios de roteamento DNS (set-routing-domains)"
+        )
+        adv_form.addRow("", self.set_routing_domains_check)
+
+        self.default_route_check = QCheckBox(
+            "Direcionar todo o tráfego pela VPN (default-route)"
+        )
+        adv_form.addRow("", self.default_route_check)
+
+        self.disable_ipv6_check = QCheckBox(
+            "Desabilitar IPv6 no túnel (disable-ipv6)"
+        )
+        adv_form.addRow("", self.disable_ipv6_check)
 
         self.auto_reconnect_check = QCheckBox("Reconectar automaticamente em caso de queda (até 3x)")
         adv_form.addRow("", self.auto_reconnect_check)
@@ -340,6 +394,8 @@ class ProfileEditorWidget(QFrame):
             self.ca_path_edit,
             self.custom_conf_edit,
             self.hc_host_edit,
+            self.routes_edit,
+            self.mtu_edit,
             self.extra_args_edit,
         ):
             edit.textChanged.connect(self._emit_auto_save)
@@ -347,7 +403,12 @@ class ProfileEditorWidget(QFrame):
         for spin in (self.port_spin, self.hc_port_spin, self.auto_reconnect_interval_spin):
             spin.valueChanged.connect(self._emit_auto_save)
 
-        for combo in (self.auth_combo, self.transport_combo, self.ike_combo):
+        for combo in (
+            self.auth_combo,
+            self.transport_combo,
+            self.ike_combo,
+            self.ipsec_transport_combo,
+        ):
             combo.currentIndexChanged.connect(self._emit_auto_save)
 
         for check in (
@@ -356,6 +417,9 @@ class ProfileEditorWidget(QFrame):
             self.ike_persist_check,
             self.auto_reconnect_check,
             self.auto_reconnect_persistent_check,
+            self.set_routing_domains_check,
+            self.default_route_check,
+            self.disable_ipv6_check,
         ):
             check.toggled.connect(self._emit_auto_save)
 
@@ -400,6 +464,12 @@ class ProfileEditorWidget(QFrame):
                 self.auto_reconnect_check,
                 self.auto_reconnect_persistent_check,
                 self.auto_reconnect_interval_spin,
+                self.routes_edit,
+                self.mtu_edit,
+                self.ipsec_transport_combo,
+                self.set_routing_domains_check,
+                self.default_route_check,
+                self.disable_ipv6_check,
                 self.extra_args_edit,
             ]
             blockers = [QSignalBlocker(w) for w in widgets]
@@ -434,6 +504,15 @@ class ProfileEditorWidget(QFrame):
                     profile.auto_reconnect_interval_minutes
                 )
                 self._update_reconnect_controls_enabled()
+                self.routes_edit.setText(", ".join(profile.additional_routes))
+                self.mtu_edit.setText(str(profile.mtu) if profile.mtu is not None else "")
+                self._set_combo_value(
+                    self.ipsec_transport_combo,
+                    profile.ipsec_transport_type,
+                )
+                self.set_routing_domains_check.setChecked(profile.set_routing_domains)
+                self.default_route_check.setChecked(profile.default_route)
+                self.disable_ipv6_check.setChecked(profile.disable_ipv6)
                 self.extra_args_edit.setText(" ".join(profile.extra_arguments))
             finally:
                 del blockers
@@ -482,6 +561,27 @@ class ProfileEditorWidget(QFrame):
         profile.auto_reconnect_interval_minutes = int(
             self.auto_reconnect_interval_spin.value()
         )
+        raw_routes = self.routes_edit.text().replace(";", ",")
+        profile.additional_routes = [
+            part.strip() for part in raw_routes.split(",") if part.strip()
+        ]
+        mtu_raw = self.mtu_edit.text().strip()
+        if not mtu_raw:
+            profile.mtu = None
+        else:
+            try:
+                parsed_mtu = int(mtu_raw)
+                profile.mtu = parsed_mtu if 576 <= parsed_mtu <= 9000 else profile.mtu
+            except ValueError:
+                pass
+        profile.ipsec_transport_type = _coerce_enum(
+            IPsecTransportType,
+            self.ipsec_transport_combo.currentData(),
+            IPsecTransportType.AUTO,
+        )
+        profile.set_routing_domains = self.set_routing_domains_check.isChecked()
+        profile.default_route = self.default_route_check.isChecked()
+        profile.disable_ipv6 = self.disable_ipv6_check.isChecked()
         profile.extra_arguments = _parse_extra_args(self.extra_args_edit.text())
         self._current_profile = deepcopy(profile)
         return profile

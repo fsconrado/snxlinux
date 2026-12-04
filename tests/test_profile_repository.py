@@ -11,6 +11,7 @@ from snxlinux.core.models import (
     AppSettings,
     AuthMethod,
     IKEVersion,
+    IPsecTransportType,
     TransportMode,
     VPNProfile,
 )
@@ -103,8 +104,33 @@ def test_backward_compatible_deserialization(tmp_path: Path) -> None:
     assert prof.transport == TransportMode.AUTO
     assert prof.ike_version == IKEVersion.AUTO
     assert prof.save_credentials_in_keyring is True
-    assert prof.ike_persist is True
+    assert prof.ike_persist is False
     assert prof.auto_reconnect is True
+    assert prof.mtu == 1350
+    assert prof.additional_routes == []
+    assert prof.ipsec_transport_type == IPsecTransportType.AUTO
+    assert prof.set_routing_domains is True
+    assert prof.default_route is False
+    assert prof.disable_ipv6 is False
+
+    # Roundtrip com mtu=None ("Auto") e rotas adicionais
+    p_auto_mtu = VPNProfile(
+        name="AutoMTU",
+        server_address="vpn.exemplo.local",
+        mtu=None,
+        additional_routes=["10.0.0.10"],
+        ipsec_transport_type=IPsecTransportType.TCPT,
+        default_route=True,
+        disable_ipv6=True,
+    )
+    repo.upsert(p_auto_mtu)
+    reloaded_auto = repo.get(p_auto_mtu.id)
+    assert reloaded_auto is not None
+    assert reloaded_auto.mtu is None
+    assert reloaded_auto.additional_routes == ["10.0.0.10"]
+    assert reloaded_auto.ipsec_transport_type == IPsecTransportType.TCPT
+    assert reloaded_auto.default_route is True
+    assert reloaded_auto.disable_ipv6 is True
 
 
 def test_settings_repository_roundtrip(tmp_path: Path) -> None:
