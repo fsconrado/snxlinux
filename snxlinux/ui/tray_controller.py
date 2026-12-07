@@ -7,10 +7,16 @@ from typing import Callable, Optional
 from uuid import UUID
 
 from PySide6.QtCore import QObject, QTimer
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
-from snxlinux.core.models import ConnectionState, ConnectionStatus, VPNProfile
+from snxlinux.core.models import (
+    ConnectionState,
+    ConnectionStatus,
+    UILayoutMode,
+    UITheme,
+    VPNProfile,
+)
 from snxlinux.ui.tray_icons import icon_for_state
 
 
@@ -37,6 +43,8 @@ class TrayController(QObject):
         on_connect_profile: Callable[[UUID], None],
         on_disconnect: Callable[[], None],
         on_quit: Callable[[], None],
+        on_select_layout: Optional[Callable[[UILayoutMode], None]] = None,
+        on_select_theme: Optional[Callable[[UITheme], None]] = None,
         parent: Optional[QObject] = None,
     ) -> None:
         super().__init__(parent)
@@ -47,11 +55,15 @@ class TrayController(QObject):
         self._on_connect_profile = on_connect_profile
         self._on_disconnect = on_disconnect
         self._on_quit = on_quit
+        self._on_select_layout = on_select_layout
+        self._on_select_theme = on_select_theme
 
         self._state = ConnectionState.disconnected()
         self._profiles: list[VPNProfile] = []
         self._selected_profile_id: Optional[UUID] = None
         self._notifications_enabled = True
+        self._layout_actions: dict[UILayoutMode, QAction] = {}
+        self._theme_actions: dict[UITheme, QAction] = {}
 
         self._tray = QSystemTrayIcon(self)
         self._menu = QMenu()
@@ -75,6 +87,9 @@ class TrayController(QObject):
         self._settings_action = QAction("Configurações", self._menu)
         self._settings_action.triggered.connect(self._on_open_settings)
 
+        self._interface_menu = QMenu("Interface", self._menu)
+        self._build_interface_menu()
+
         self._quit_action = QAction("Sair do SNXLinux", self._menu)
         self._quit_action.triggered.connect(self._on_quit)
 
@@ -86,6 +101,7 @@ class TrayController(QObject):
         self._menu.addSeparator()
         self._menu.addAction(self._open_action)
         self._menu.addAction(self._logs_action)
+        self._menu.addMenu(self._interface_menu)
         self._menu.addAction(self._settings_action)
         self._menu.addSeparator()
         self._menu.addAction(self._quit_action)
@@ -108,6 +124,53 @@ class TrayController(QObject):
 
     def set_notifications_enabled(self, enabled: bool) -> None:
         self._notifications_enabled = enabled
+
+    def update_ui_preferences(self, layout: UILayoutMode, theme: UITheme) -> None:
+        for mode, act in self._layout_actions.items():
+            act.setChecked(mode == layout)
+        for th, act in self._theme_actions.items():
+            act.setChecked(th == theme)
+
+    def _build_interface_menu(self) -> None:
+        layout_group = QActionGroup(self._interface_menu)
+        layout_group.setExclusive(True)
+        for mode, label in (
+            (UILayoutMode.OPENVPN_CARDS, "Cartões OpenVPN — Prático (Alt. A)"),
+            (UILayoutMode.HERO_RING, "Botão Central — Simples / Zen (Alt. B)"),
+            (UILayoutMode.COMPACT_BAR, "Barra Ultra-Compacta + Abas (Alt. C)"),
+            (UILayoutMode.CLASSIC, "Completa — Sidebar, Editor e Logs (Avançado)"),
+        ):
+            act = QAction(label, self._interface_menu)
+            act.setCheckable(True)
+            if self._on_select_layout is not None:
+                act.triggered.connect(
+                    lambda _c=False, m=mode, cb=self._on_select_layout: cb(m)
+                )
+            else:
+                act.setEnabled(False)
+            layout_group.addAction(act)
+            self._interface_menu.addAction(act)
+            self._layout_actions[mode] = act
+
+        self._interface_menu.addSeparator()
+
+        theme_group = QActionGroup(self._interface_menu)
+        theme_group.setExclusive(True)
+        for th, label in (
+            (UITheme.DARK, "Tema Escuro Minimalista"),
+            (UITheme.LIGHT, "Tema Claro / Nativo"),
+        ):
+            act = QAction(label, self._interface_menu)
+            act.setCheckable(True)
+            if self._on_select_theme is not None:
+                act.triggered.connect(
+                    lambda _c=False, t=th, cb=self._on_select_theme: cb(t)
+                )
+            else:
+                act.setEnabled(False)
+            theme_group.addAction(act)
+            self._interface_menu.addAction(act)
+            self._theme_actions[th] = act
 
     def show_notification(self, title: str, message: str) -> None:
         if not self._notifications_enabled or not self._tray.isVisible():

@@ -81,11 +81,12 @@ class ProfileEditorWidget(QFrame):
 
         # Estado vazio quando nenhum perfil está selecionado
         self._empty_label = QLabel(
-            "Nenhum perfil selecionado. Clique em \"+ Novo Perfil\" na barra lateral para começar."
+            "Nenhum perfil selecionado. Clique em \"+ Novo Perfil\" para começar."
         )
+        self._empty_label.setObjectName("MutedText")
         self._empty_label.setWordWrap(True)
         self._empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._empty_label.setStyleSheet("color: #94A3B8; padding: 36px 16px;")
+        self._empty_label.setContentsMargins(16, 36, 16, 36)
         root.addWidget(self._empty_label)
 
         self._form_container = QWidget()
@@ -114,12 +115,11 @@ class ProfileEditorWidget(QFrame):
         form = QFormLayout()
         form.setSpacing(10)
 
-        # Nome
+        # Camada 1 — Essencial (sempre visível para uso rápido)
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText("Ex: VPN Corporativa")
         form.addRow("Nome do Perfil:", self.name_edit)
 
-        # Servidor + Porta + Botão Detectar Servidor
         server_row = QHBoxLayout()
         server_row.setSpacing(8)
         self.server_edit = QLineEdit()
@@ -129,7 +129,7 @@ class ProfileEditorWidget(QFrame):
         self.port_spin = QSpinBox()
         self.port_spin.setRange(1, 65535)
         self.port_spin.setValue(443)
-        self.port_spin.setFixedWidth(90)
+        self.port_spin.setFixedWidth(106)
         server_row.addWidget(QLabel("Porta:"))
         server_row.addWidget(self.port_spin)
 
@@ -139,53 +139,15 @@ class ProfileEditorWidget(QFrame):
         form.addRow("Servidor:", server_row)
 
         self._detect_banner = QLabel("")
+        self._detect_banner.setObjectName("AlertInfo")
         self._detect_banner.setWordWrap(True)
         self._detect_banner.setVisible(False)
-        self._detect_banner.setStyleSheet(
-            "background-color: #0F2942; border: 1px solid #0EA5E9; "
-            "border-radius: 6px; padding: 6px 10px; color: #BAE6FD; font-size: 12px;"
-        )
         form.addRow("", self._detect_banner)
 
-        # Autenticação, Transporte e Versão IKE
-        self.auth_combo = QComboBox()
-        self.auth_combo.addItem("Automático", AuthMethod.AUTO.value)
-        self.auth_combo.addItem("Usuário e Senha", AuthMethod.PASSWORD.value)
-        self.auth_combo.addItem("Usuário, Senha + Token/OTP", AuthMethod.PASSWORD_WITH_OTP.value)
-        self.auth_combo.addItem("Certificado (.p12/.pfx)", AuthMethod.CERTIFICATE.value)
-        self.auth_combo.addItem("SAML / SSO", AuthMethod.SAML.value)
-        form.addRow("Autenticação:", self.auth_combo)
-
-        proto_row = QHBoxLayout()
-        proto_row.setSpacing(10)
-        self.transport_combo = QComboBox()
-        self.transport_combo.addItem("Automático", TransportMode.AUTO.value)
-        self.transport_combo.addItem("SSL / SNX", TransportMode.SSL.value)
-        self.transport_combo.addItem("IPsec", TransportMode.IPSEC.value)
-        proto_row.addWidget(self.transport_combo, 1)
-
-        proto_row.addWidget(QLabel("Versão IKE:"))
-        self.ike_combo = QComboBox()
-        self.ike_combo.addItem("Automático", IKEVersion.AUTO.value)
-        self.ike_combo.addItem("IKEv2 (Recomendado)", IKEVersion.V2.value)
-        self.ike_combo.addItem("IKEv1", IKEVersion.V1.value)
-        proto_row.addWidget(self.ike_combo, 1)
-        form.addRow("Protocolo:", proto_row)
-
-        # Usuário e Login Type
-        cred_row = QHBoxLayout()
-        cred_row.setSpacing(10)
         self.username_edit = QLineEdit()
         self.username_edit.setPlaceholderText("usuario.corporativo")
-        cred_row.addWidget(self.username_edit, 1)
+        form.addRow("Usuário:", self.username_edit)
 
-        cred_row.addWidget(QLabel("Login Type:"))
-        self.login_type_edit = QLineEdit()
-        self.login_type_edit.setPlaceholderText("vpn (padrão)")
-        cred_row.addWidget(self.login_type_edit, 1)
-        form.addRow("Usuário:", cred_row)
-
-        # Senha + Mostrar/Ocultar
         pass_row = QHBoxLayout()
         pass_row.setSpacing(8)
         self.password_edit = QLineEdit()
@@ -204,6 +166,49 @@ class ProfileEditorWidget(QFrame):
         )
         form.addRow("", self.save_keyring_check)
 
+        form_root.addLayout(form)
+
+        # Camada 2 — Intermediário (Conexão, Protocolo e Certificados)
+        self._connection_toggle = QPushButton("▸ Conexão e Certificados")
+        self._connection_toggle.setObjectName("SectionToggle")
+        self._connection_toggle.setCheckable(True)
+        self._connection_toggle.toggled.connect(self._toggle_connection_section)
+        form_root.addWidget(self._connection_toggle)
+
+        self._connection_box = QWidget()
+        self._connection_box.setVisible(False)
+        conn_form = QFormLayout(self._connection_box)
+        conn_form.setContentsMargins(10, 6, 6, 4)
+        conn_form.setSpacing(8)
+
+        self.auth_combo = QComboBox()
+        self.auth_combo.addItem("Automático", AuthMethod.AUTO.value)
+        self.auth_combo.addItem("Usuário e Senha", AuthMethod.PASSWORD.value)
+        self.auth_combo.addItem("Usuário, Senha + Token/OTP", AuthMethod.PASSWORD_WITH_OTP.value)
+        self.auth_combo.addItem("Certificado (.p12/.pfx)", AuthMethod.CERTIFICATE.value)
+        self.auth_combo.addItem("SAML / SSO", AuthMethod.SAML.value)
+        conn_form.addRow("Autenticação:", self.auth_combo)
+
+        self.login_type_edit = QLineEdit()
+        self.login_type_edit.setPlaceholderText("vpn (padrão)")
+        conn_form.addRow("Login Type:", self.login_type_edit)
+
+        proto_row = QHBoxLayout()
+        proto_row.setSpacing(10)
+        self.transport_combo = QComboBox()
+        self.transport_combo.addItem("Automático", TransportMode.AUTO.value)
+        self.transport_combo.addItem("SSL / SNX", TransportMode.SSL.value)
+        self.transport_combo.addItem("IPsec", TransportMode.IPSEC.value)
+        proto_row.addWidget(self.transport_combo, 1)
+
+        proto_row.addWidget(QLabel("Versão IKE:"))
+        self.ike_combo = QComboBox()
+        self.ike_combo.addItem("Automático", IKEVersion.AUTO.value)
+        self.ike_combo.addItem("IKEv2 (Recomendado)", IKEVersion.V2.value)
+        self.ike_combo.addItem("IKEv1", IKEVersion.V1.value)
+        proto_row.addWidget(self.ike_combo, 1)
+        conn_form.addRow("Protocolo:", proto_row)
+
         self.ignore_cert_check = QCheckBox(
             "Ignorar validação do certificado SSL do servidor"
         )
@@ -211,32 +216,31 @@ class ProfileEditorWidget(QFrame):
             "Útil quando o gateway VPN corporativo usa certificado autoassinado "
             "ou emitido por uma Autoridade Certificadora (CA) institucional não instalada no sistema."
         )
-        form.addRow("", self.ignore_cert_check)
+        conn_form.addRow("", self.ignore_cert_check)
 
-        # Seletores de arquivo
         self.cert_path_edit = self._add_file_picker(
-            form,
+            conn_form,
             "Certificado (.p12/.pfx):",
             "Selecionar Certificado Cliente",
             "Certificados PKCS#12 (*.p12 *.pfx);;Todos os arquivos (*)",
         )
         self.ca_path_edit = self._add_file_picker(
-            form,
+            conn_form,
             "CA Customizado:",
             "Selecionar Certificado CA",
             "Certificados CA (*.pem *.crt *.der);;Todos os arquivos (*)",
         )
         self.custom_conf_edit = self._add_file_picker(
-            form,
+            conn_form,
             "Arquivo .conf Customizado:",
             "Selecionar Arquivo de Configuração snx-rs",
             "Arquivos de Configuração (*.conf);;Todos os arquivos (*)",
         )
 
-        form_root.addLayout(form)
+        form_root.addWidget(self._connection_box)
 
-        # Seção expansível Avançado
-        self._advanced_toggle = QPushButton("▸ Avançado")
+        # Camada 3 — Avançado (Rede, MTU e Reconexão)
+        self._advanced_toggle = QPushButton("▸ Avançado (Rede, MTU e Reconexão)")
         self._advanced_toggle.setObjectName("SectionToggle")
         self._advanced_toggle.setCheckable(True)
         self._advanced_toggle.toggled.connect(self._toggle_advanced)
@@ -257,7 +261,7 @@ class ProfileEditorWidget(QFrame):
         self.hc_port_spin = QSpinBox()
         self.hc_port_spin.setRange(1, 65535)
         self.hc_port_spin.setValue(443)
-        self.hc_port_spin.setFixedWidth(90)
+        self.hc_port_spin.setFixedWidth(106)
         hc_row.addWidget(self.hc_port_spin)
         adv_form.addRow("Health-Check TCP:", hc_row)
 
@@ -330,7 +334,7 @@ class ProfileEditorWidget(QFrame):
         self.auto_reconnect_interval_spin.setRange(1, 1440)
         self.auto_reconnect_interval_spin.setValue(30)
         self.auto_reconnect_interval_spin.setSuffix(" min")
-        self.auto_reconnect_interval_spin.setFixedWidth(105)
+        self.auto_reconnect_interval_spin.setFixedWidth(118)
         persist_row.addWidget(self.auto_reconnect_interval_spin)
         persist_row.addStretch(1)
         adv_form.addRow("", persist_row)
@@ -600,19 +604,17 @@ class ProfileEditorWidget(QFrame):
         self._detect_banner.setVisible(True)
         if not result.success:
             err_msg = result.error.message if result.error else "Falha ao detectar servidor."
-            self._detect_banner.setStyleSheet(
-                "background-color: #2A161B; border: 1px solid #EF4444; "
-                "border-radius: 6px; padding: 6px 10px; color: #FECACA; font-size: 12px;"
-            )
+            self._detect_banner.setObjectName("AlertError")
+            self._detect_banner.style().unpolish(self._detect_banner)
+            self._detect_banner.style().polish(self._detect_banner)
             self._detect_banner.setText(err_msg)
             return
 
         methods_txt = ", ".join(result.detected_methods) if result.detected_methods else "Não especificados"
         login_txt = ", ".join(result.login_types) if result.login_types else "vpn (padrão)"
-        self._detect_banner.setStyleSheet(
-            "background-color: #0F2942; border: 1px solid #0EA5E9; "
-            "border-radius: 6px; padding: 6px 10px; color: #BAE6FD; font-size: 12px;"
-        )
+        self._detect_banner.setObjectName("AlertInfo")
+        self._detect_banner.style().unpolish(self._detect_banner)
+        self._detect_banner.style().polish(self._detect_banner)
         self._detect_banner.setText(
             f"Métodos detectados: {methods_txt}  |  Login Types: {login_txt}"
         )
@@ -653,9 +655,19 @@ class ProfileEditorWidget(QFrame):
         )
         self._toggle_pass_btn.setText("Ocultar" if visible else "Mostrar")
 
+    def _toggle_connection_section(self, expanded: bool) -> None:
+        self._connection_box.setVisible(expanded)
+        self._connection_toggle.setText(
+            "▾ Conexão e Certificados" if expanded else "▸ Conexão e Certificados"
+        )
+
     def _toggle_advanced(self, expanded: bool) -> None:
         self._advanced_box.setVisible(expanded)
-        self._advanced_toggle.setText("▾ Avançado" if expanded else "▸ Avançado")
+        self._advanced_toggle.setText(
+            "▾ Avançado (Rede, MTU e Reconexão)"
+            if expanded
+            else "▸ Avançado (Rede, MTU e Reconexão)"
+        )
 
     def _update_reconnect_controls_enabled(self) -> None:
         auto_on = self.auto_reconnect_check.isChecked()

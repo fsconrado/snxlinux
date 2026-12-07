@@ -40,12 +40,12 @@ class DiagnosticsBanner(QFrame):
         text_col = QVBoxLayout()
         text_col.setSpacing(3)
         self._title = QLabel("Motor VPN snx-rs requer atenção")
-        self._title.setStyleSheet("color: #FECACA; font-weight: 700; font-size: 13px;")
+        self._title.setObjectName("DiagBannerTitle")
         text_col.addWidget(self._title)
 
         self._details = QLabel("")
+        self._details.setObjectName("DiagBannerText")
         self._details.setWordWrap(True)
-        self._details.setStyleSheet("color: #FEE2E2; font-size: 12px;")
         text_col.addWidget(self._details)
 
         root.addLayout(text_col, 1)

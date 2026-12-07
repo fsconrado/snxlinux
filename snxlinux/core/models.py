@@ -66,6 +66,22 @@ class ConnectionStatus(str, Enum):
     ERROR = "error"
 
 
+class UILayoutMode(str, Enum):
+    """Modos de interface disponíveis para a janela principal."""
+
+    OPENVPN_CARDS = "openvpn_cards"
+    HERO_RING = "hero_ring"
+    COMPACT_BAR = "compact_bar"
+    CLASSIC = "classic"
+
+
+class UITheme(str, Enum):
+    """Tema visual da interface do SNXLinux."""
+
+    DARK = "dark"
+    LIGHT = "light"
+
+
 def _parse_enum(enum_cls: type[Enum], value: Any, default: Enum) -> Any:
     if isinstance(value, enum_cls):
         return value
@@ -420,6 +436,8 @@ class AppSettings:
     desktop_notifications: bool = True
     autostart: bool = False
     compact_mode: bool = True
+    ui_layout: UILayoutMode = UILayoutMode.OPENVPN_CARDS
+    ui_theme: UITheme = UITheme.DARK
     email_notify_on_ip: bool = False
     email_recipient: str = ""
     smtp_host: str = ""
@@ -427,7 +445,25 @@ class AppSettings:
     smtp_use_tls: bool = True
     smtp_username: str = ""
 
+    def __post_init__(self) -> None:
+        self.ui_layout = _parse_enum(
+            UILayoutMode,
+            self.ui_layout,
+            UILayoutMode.OPENVPN_CARDS,
+        )
+        self.ui_theme = _parse_enum(UITheme, self.ui_theme, UITheme.DARK)
+
     def to_dict(self) -> dict[str, Any]:
+        layout_val = (
+            self.ui_layout.value
+            if isinstance(self.ui_layout, Enum)
+            else str(self.ui_layout)
+        )
+        theme_val = (
+            self.ui_theme.value
+            if isinstance(self.ui_theme, Enum)
+            else str(self.ui_theme)
+        )
         return {
             "custom_snxctl_path": self.custom_snxctl_path,
             "mock_mode": self.mock_mode,
@@ -436,6 +472,8 @@ class AppSettings:
             "desktop_notifications": self.desktop_notifications,
             "autostart": self.autostart,
             "compact_mode": self.compact_mode,
+            "ui_layout": layout_val,
+            "ui_theme": theme_val,
             "email_notify_on_ip": self.email_notify_on_ip,
             "email_recipient": self.email_recipient,
             "smtp_host": self.smtp_host,
@@ -457,6 +495,12 @@ class AppSettings:
             desktop_notifications=bool(data.get("desktop_notifications", True)),
             autostart=bool(data.get("autostart", False)),
             compact_mode=bool(data.get("compact_mode", True)),
+            ui_layout=_parse_enum(
+                UILayoutMode,
+                data.get("ui_layout"),
+                UILayoutMode.OPENVPN_CARDS,
+            ),
+            ui_theme=_parse_enum(UITheme, data.get("ui_theme"), UITheme.DARK),
             email_notify_on_ip=bool(data.get("email_notify_on_ip", False)),
             email_recipient=str(data.get("email_recipient") or ""),
             smtp_host=str(data.get("smtp_host") or ""),

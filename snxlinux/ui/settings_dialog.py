@@ -27,7 +27,13 @@ from PySide6.QtWidgets import (
 )
 
 from snxlinux import APP_NAME, __version__
-from snxlinux.core.models import AppSettings, SystemDiagnostics
+from snxlinux.core.models import (
+    AppSettings,
+    SystemDiagnostics,
+    UILayoutMode,
+    UITheme,
+    _parse_enum,
+)
 
 
 class SettingsDialog(QDialog):
@@ -91,6 +97,41 @@ class SettingsDialog(QDialog):
 
         form = QFormLayout()
         form.setSpacing(10)
+
+        self._layout_combo = QComboBox()
+        self._layout_combo.addItem(
+            "Cartões OpenVPN — Prático (Alt. A)",
+            UILayoutMode.OPENVPN_CARDS.value,
+        )
+        self._layout_combo.addItem(
+            "Botão Central — Simples / Zen (Alt. B)",
+            UILayoutMode.HERO_RING.value,
+        )
+        self._layout_combo.addItem(
+            "Barra Ultra-Compacta + Abas (Alt. C)",
+            UILayoutMode.COMPACT_BAR.value,
+        )
+        self._layout_combo.addItem(
+            "Completa — Sidebar, Editor e Logs (Avançado)",
+            UILayoutMode.CLASSIC.value,
+        )
+        layout_idx = self._layout_combo.findData(self._settings.ui_layout.value)
+        self._layout_combo.setCurrentIndex(layout_idx if layout_idx >= 0 else 0)
+        form.addRow("Estilo da Interface:", self._layout_combo)
+
+        ui_hint = QLabel(
+            "Todos os modos dão acesso completo — escolha o nível de simplicidade visual que preferir."
+        )
+        ui_hint.setObjectName("MutedText")
+        ui_hint.setWordWrap(True)
+        form.addRow("", ui_hint)
+
+        self._theme_combo = QComboBox()
+        self._theme_combo.addItem("Escuro Minimalista", UITheme.DARK.value)
+        self._theme_combo.addItem("Claro / Nativo", UITheme.LIGHT.value)
+        theme_idx = self._theme_combo.findData(self._settings.ui_theme.value)
+        self._theme_combo.setCurrentIndex(theme_idx if theme_idx >= 0 else 0)
+        form.addRow("Tema Visual:", self._theme_combo)
 
         path_row = QHBoxLayout()
         self._snxctl_edit = QLineEdit(self._settings.custom_snxctl_path or "")
@@ -181,7 +222,7 @@ class SettingsDialog(QDialog):
         self._smtp_port_spin = QSpinBox()
         self._smtp_port_spin.setRange(1, 65535)
         self._smtp_port_spin.setValue(self._settings.smtp_port)
-        self._smtp_port_spin.setFixedWidth(85)
+        self._smtp_port_spin.setFixedWidth(104)
         smtp_row.addWidget(self._smtp_port_spin)
 
         self._smtp_tls_check = QCheckBox("TLS")
@@ -246,14 +287,14 @@ class SettingsDialog(QDialog):
         title_col = QVBoxLayout()
         title_col.setSpacing(4)
         name_lbl = QLabel(f"{APP_NAME}  v{__version__}")
-        name_lbl.setStyleSheet("color: #F8FAFC; font-size: 18px; font-weight: 700;")
+        name_lbl.setObjectName("AboutTitle")
         title_col.addWidget(name_lbl)
 
         desc_lbl = QLabel(
             "Gerenciador gráfico nativo para Linux da VPN Check Point utilizando snx-rs e snxctl."
         )
+        desc_lbl.setObjectName("MutedText")
         desc_lbl.setWordWrap(True)
-        desc_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
         title_col.addWidget(desc_lbl)
         header.addLayout(title_col, 1)
         layout.addLayout(header)
@@ -265,17 +306,18 @@ class SettingsDialog(QDialog):
         card_layout.setSpacing(8)
 
         author_lbl = QLabel("<b>Créditos:</b> Desenvolvido por Fabiano Santos Conrado")
-        author_lbl.setStyleSheet("color: #E2E8F0; font-size: 13px;")
+        author_lbl.setObjectName("AboutBody")
         card_layout.addWidget(author_lbl)
 
+        link_color = "#0284C7" if self._settings.ui_theme == UITheme.LIGHT else "#38BDF8"
         links_lbl = QLabel(
-            '<b>GitHub:</b> <a href="https://github.com/fsconrado/snxlinux" '
-            'style="color: #38BDF8;">github.com/fsconrado/snxlinux</a><br>'
-            '<b>Contato Profissional:</b> <a href="https://github.com/fsconrado" '
-            'style="color: #38BDF8;">github.com/fsconrado</a>'
+            f'<b>GitHub:</b> <a href="https://github.com/fsconrado/snxlinux" '
+            f'style="color: {link_color};">github.com/fsconrado/snxlinux</a><br>'
+            f'<b>Contato Profissional:</b> <a href="https://github.com/fsconrado" '
+            f'style="color: {link_color};">github.com/fsconrado</a>'
         )
         links_lbl.setOpenExternalLinks(True)
-        links_lbl.setStyleSheet("color: #CBD5E1; font-size: 12px;")
+        links_lbl.setObjectName("AboutBody")
         card_layout.addWidget(links_lbl)
 
         layout.addWidget(credits_card)
@@ -287,7 +329,7 @@ class SettingsDialog(QDialog):
         support_layout.setSpacing(4)
 
         support_title = QLabel("Apoie o Projeto")
-        support_title.setStyleSheet("color: #F1F5F9; font-weight: 700; font-size: 13px;")
+        support_title.setObjectName("SectionHeader")
         support_layout.addWidget(support_title)
 
         self.donation_label = QLabel(
@@ -295,7 +337,7 @@ class SettingsDialog(QDialog):
             "o desenvolvimento contínuo para Linux e macOS."
         )
         self.donation_label.setWordWrap(True)
-        self.donation_label.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        self.donation_label.setObjectName("MutedText")
         support_layout.addWidget(self.donation_label)
 
         layout.addWidget(support_card)
@@ -305,6 +347,16 @@ class SettingsDialog(QDialog):
     def result_settings(self) -> AppSettings:
         custom_path = self._snxctl_edit.text().strip() or None
         interval = int(self._interval_combo.currentData() or 5)
+        ui_layout = _parse_enum(
+            UILayoutMode,
+            self._layout_combo.currentData(),
+            UILayoutMode.OPENVPN_CARDS,
+        )
+        ui_theme = _parse_enum(
+            UITheme,
+            self._theme_combo.currentData(),
+            UITheme.DARK,
+        )
         return AppSettings(
             custom_snxctl_path=custom_path,
             mock_mode=self._mock_check.isChecked(),
@@ -313,6 +365,8 @@ class SettingsDialog(QDialog):
             desktop_notifications=self._notifications_check.isChecked(),
             autostart=self._autostart_check.isChecked(),
             compact_mode=self._settings.compact_mode,
+            ui_layout=ui_layout,
+            ui_theme=ui_theme,
             email_notify_on_ip=self._email_notify_check.isChecked(),
             email_recipient=self._email_recipient_edit.text().strip(),
             smtp_host=self._smtp_host_edit.text().strip(),
@@ -364,6 +418,7 @@ class SettingsDialog(QDialog):
         self._on_test_snxctl(custom_path, self._apply_test_result)
 
     def _apply_test_result(self, diag: SystemDiagnostics) -> None:
+        is_light = self._theme_combo.currentData() == UITheme.LIGHT.value
         self._test_btn.setEnabled(True)
         self._test_result_label.setVisible(True)
         if diag.is_healthy:
@@ -371,18 +426,24 @@ class SettingsDialog(QDialog):
             self._test_result_label.setText(
                 f"OK: {diag.snxctl_path} ({ver}) — serviço snx-rs ativo."
             )
-            self._test_result_label.setStyleSheet("color: #4ADE80;")
+            self._test_result_label.setStyleSheet(
+                "color: #15803D;" if is_light else "color: #4ADE80;"
+            )
         elif diag.snxctl_found:
             self._test_result_label.setText(
                 f"Binário encontrado ({diag.snxctl_path}), mas serviço snx-rs parado. "
                 "Execute: sudo systemctl enable --now snx-rs"
             )
-            self._test_result_label.setStyleSheet("color: #FBBF24;")
+            self._test_result_label.setStyleSheet(
+                "color: #B45309;" if is_light else "color: #FBBF24;"
+            )
         else:
             self._test_result_label.setText(
                 diag.message or "Binário snxctl não encontrado."
             )
-            self._test_result_label.setStyleSheet("color: #F87171;")
+            self._test_result_label.setStyleSheet(
+                "color: #DC2626;" if is_light else "color: #F87171;"
+            )
 
     def _handle_test_email_click(self) -> None:
         if self._on_test_email is None:
@@ -390,16 +451,22 @@ class SettingsDialog(QDialog):
         self._test_email_btn.setEnabled(False)
         self._email_test_label.setVisible(True)
         self._email_test_label.setText("Enviando e-mail de teste...")
-        self._email_test_label.setStyleSheet("color: #94A3B8;")
+        self._email_test_label.setStyleSheet("color: #64748B;")
 
         cfg = self.result_settings()
         pwd = self.smtp_password() or None
         self._on_test_email(cfg, pwd, self._apply_email_test_result)
 
     def _apply_email_test_result(self, ok: bool, message: str) -> None:
+        is_light = self._theme_combo.currentData() == UITheme.LIGHT.value
         self._test_email_btn.setEnabled(self._email_notify_check.isChecked())
         self._email_test_label.setVisible(True)
         self._email_test_label.setText(message)
-        self._email_test_label.setStyleSheet(
-            "color: #4ADE80;" if ok else "color: #F87171;"
-        )
+        if ok:
+            self._email_test_label.setStyleSheet(
+                "color: #15803D;" if is_light else "color: #4ADE80;"
+            )
+        else:
+            self._email_test_label.setStyleSheet(
+                "color: #DC2626;" if is_light else "color: #F87171;"
+            )

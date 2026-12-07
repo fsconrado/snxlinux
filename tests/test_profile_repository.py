@@ -13,6 +13,8 @@ from snxlinux.core.models import (
     IKEVersion,
     IPsecTransportType,
     TransportMode,
+    UILayoutMode,
+    UITheme,
     VPNProfile,
 )
 from snxlinux.core.profile_repository import ProfileRepository, SettingsRepository
@@ -140,16 +142,39 @@ def test_settings_repository_roundtrip(tmp_path: Path) -> None:
     default_cfg = repo.load()
     assert default_cfg.monitor_interval_seconds == 5
     assert default_cfg.mock_mode is False
+    assert default_cfg.ui_layout == UILayoutMode.OPENVPN_CARDS
+    assert default_cfg.ui_theme == UITheme.DARK
 
-    custom = AppSettings(
-        custom_snxctl_path="/opt/snx/snxctl",
-        mock_mode=True,
-        monitor_interval_seconds=10,
-        disconnect_on_quit=False,
-        desktop_notifications=False,
-        autostart=True,
+    # Retrocompatibilidade com JSON legado sem campos novos ou valores inválidos
+    settings_path.write_text(
+        json.dumps(
+            {
+                "monitor_interval_seconds": 3,
+                "ui_layout": "invalido_antigo",
+                "ui_theme": "desconhecido",
+            }
+        ),
+        encoding="utf-8",
     )
-    repo.save(custom)
+    legacy_loaded = repo.load()
+    assert legacy_loaded.monitor_interval_seconds == 3
+    assert legacy_loaded.ui_layout == UILayoutMode.OPENVPN_CARDS
+    assert legacy_loaded.ui_theme == UITheme.DARK
 
-    loaded = repo.load()
-    assert loaded == custom
+    for mode in UILayoutMode:
+        for theme in UITheme:
+            cfg = AppSettings(
+                custom_snxctl_path="/opt/snx/snxctl",
+                mock_mode=True,
+                monitor_interval_seconds=10,
+                disconnect_on_quit=False,
+                desktop_notifications=False,
+                autostart=True,
+                ui_layout=mode,
+                ui_theme=theme,
+            )
+            repo.save(cfg)
+            loaded = repo.load()
+            assert loaded == cfg
+            assert isinstance(loaded.ui_layout, UILayoutMode)
+            assert isinstance(loaded.ui_theme, UITheme)

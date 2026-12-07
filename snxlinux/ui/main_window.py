@@ -1,13 +1,14 @@
-"""Janela principal do SNXLinux com modo compacto expansível, sidebar, editor e logs."""
+"""Janela principal do SNXLinux com múltiplos modos de interface minimalista e clássico."""
 
 from __future__ import annotations
 
 from typing import Optional
 from uuid import UUID
 
-from PySide6.QtCore import QPoint, QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QAction, QCloseEvent
+from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -19,7 +20,9 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSplitter,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -33,6 +36,8 @@ from snxlinux.core.models import (
     GatewayInspectionResult,
     LogEntry,
     SystemDiagnostics,
+    UILayoutMode,
+    UITheme,
     VPNProfile,
 )
 from snxlinux.core.vpn_store import VPNStore
@@ -40,13 +45,65 @@ from snxlinux.ui.async_bridge import AsyncLoopRunner, QtStoreBridge
 from snxlinux.ui.diagnostics_banner import DiagnosticsBanner
 from snxlinux.ui.log_panel import LogPanelWidget
 from snxlinux.ui.mfa_dialog import MFAPromptDialog
+from snxlinux.ui.minimal_views import (
+    ClampedContentWidget,
+    CompactTabsView,
+    HeroRingView,
+    OpenVPNCardsView,
+)
 from snxlinux.ui.profile_editor import ProfileEditorWidget
 from snxlinux.ui.settings_dialog import SettingsDialog
 from snxlinux.ui.status_card import StatusCardWidget
+from snxlinux.ui.theme import stylesheet_for_theme
+
+
+class _AdaptiveStackedWidget(QStackedWidget):
+    """QStackedWidget que acompanha o sizeHint da página ativa para permitir encolher a janela."""
+
+    def addWidget(self, widget: QWidget) -> int:
+        idx = super().addWidget(widget)
+        self._sync_policies()
+        return idx
+
+    def setCurrentIndex(self, index: int) -> None:
+        super().setCurrentIndex(index)
+        self._sync_policies()
+        self.updateGeometry()
+
+    def setCurrentWidget(self, widget: QWidget) -> None:
+        super().setCurrentWidget(widget)
+        self._sync_policies()
+        self.updateGeometry()
+
+    def _sync_policies(self) -> None:
+        cur = self.currentWidget()
+        for idx in range(self.count()):
+            page = self.widget(idx)
+            if page is None:
+                continue
+            if page is cur:
+                page.setSizePolicy(
+                    QSizePolicy.Policy.Expanding,
+                    QSizePolicy.Policy.Expanding,
+                )
+            else:
+                page.setSizePolicy(
+                    QSizePolicy.Policy.Ignored,
+                    QSizePolicy.Policy.Ignored,
+                )
+            page.updateGeometry()
+
+    def sizeHint(self) -> QSize:
+        cur = self.currentWidget()
+        return cur.sizeHint() if cur is not None else super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:
+        cur = self.currentWidget()
+        return cur.minimumSizeHint() if cur is not None else super().minimumSizeHint()
 
 
 class MainWindow(QMainWindow):
-    """Janela principal do gerenciador de VPN SNXLinux."""
+    """Janela principal do gerenciador de VPN SNXLinux com troca dinâmica de layout e tema."""
 
     _gateway_result_signal = Signal(object, object)
     _diag_test_result_signal = Signal(object, object)
@@ -67,12 +124,135 @@ class MainWindow(QMainWindow):
         self._loaded_profile_id: Optional[UUID] = None
         self._mfa_dialog: Optional[MFAPromptDialog] = None
         self._is_compact = False
+        self._current_layout: UILayoutMode = store.settings.ui_layout
+        self._current_theme: Optional[UITheme] = None
+        self._active_subview_mode: Optional[str] = None
+        self._panel_mount_target = "classic"
 
         self.setWindowTitle(f"{APP_NAME} — Gerenciador VPN Check Point")
 
         central = QWidget()
+        central.setObjectName("CentralRoot")
         self.setCentralWidget(central)
-        root = QHBoxLayout(central)
+        central_layout = QVBoxLayout(central)
+        central_layout.setContentsMargins(0, 0, 0, 0)
+        central_layout.setSpacing(0)
+
+        # Banners globais (aparecem em qualquer layout quando necessários)
+        self._banners_container = QWidget()
+        banners_outer = QVBoxLayout(self._banners_container)
+        banners_outer.setContentsMargins(0, 0, 0, 0)
+        banners_outer.setSpacing(0)
+
+        banners_inner = QWidget()
+        banners_layout = QVBoxLayout(banners_inner)
+        banners_layout.setContentsMargins(12, 10, 12, 6)
+        banners_layout.setSpacing(6)
+
+        self._diagnostics_banner = DiagnosticsBanner(on_recheck=self._recheck_diagnostics)
+        banners_layout.addWidget(self._diagnostics_banner)
+
+        self._mock_banner = QFrame()
+        self._mock_banner.setObjectName("MockBanner")
+        mock_layout = QHBoxLayout(self._mock_banner)
+        mock_layout.setContentsMargins(12, 7, 12, 7)
+        mock_lbl = QLabel(
+            "Modo Simulação (MockVPNBackend) ativo — conexões e túnel estão simulados."
+        )
+        mock_lbl.setObjectName("MockBannerText")
+        mock_layout.addWidget(mock_lbl)
+        banners_layout.addWidget(self._mock_banner)
+
+        banners_outer.addWidget(ClampedContentWidget(banners_inner, max_width=920))
+        self._banners_container.setVisible(False)
+        central_layout.addWidget(self._banners_container)
+
+        # Pilha adaptativa contendo as 4 interfaces + subview auxiliar (editor/logs para A e B)
+        self._root_stack = _AdaptiveStackedWidget()
+        central_layout.addWidget(self._root_stack, 1)
+
+        # Painéis compartilhados de editor e logs (movidos sob demanda entre layouts)
+        self._editor = ProfileEditorWidget(
+            on_profile_changed=self._handle_profile_edited,
+            on_detect_gateway=self._handle_detect_gateway,
+        )
+        self._editor_scroll = QScrollArea()
+        self._editor_scroll.setWidgetResizable(True)
+        self._editor_scroll.setWidget(self._editor)
+
+        self._log_panel = LogPanelWidget(on_clear_requested=self._store.clear_logs)
+
+        self._classic_page = self._build_classic_page()
+        self._openvpn_view = OpenVPNCardsView(
+            on_select_profile=self._select_profile_by_id,
+            on_toggle_profile=self._handle_card_toggle,
+            on_edit_profile=lambda pid: self._open_subview("editor", pid),
+            on_duplicate_profile=lambda pid: self._store.duplicate_profile(pid),
+            on_delete_profile=self._confirm_delete_profile,
+            on_new_profile=self._create_new_profile,
+            on_open_logs=lambda: self._open_subview("logs"),
+            on_open_settings=lambda: self.open_settings_dialog(0),
+            on_open_about=lambda: self.open_settings_dialog(2),
+            on_open_appearance=self.open_appearance_menu,
+        )
+        self._hero_view = HeroRingView(
+            on_profile_changed=self._select_profile_by_id,
+            on_toggle_connect=self._toggle_selected_connection,
+            on_new_profile=self._create_new_profile,
+            on_edit_profile=lambda: self._open_subview(
+                "editor", self._store.selected_profile_id
+            ),
+            on_open_logs=lambda: self._open_subview("logs"),
+            on_open_settings=lambda: self.open_settings_dialog(0),
+            on_open_about=lambda: self.open_settings_dialog(2),
+            on_open_appearance=self.open_appearance_menu,
+        )
+        self._compact_tabs_view = CompactTabsView(
+            on_profile_changed=self._select_profile_by_id,
+            on_toggle_connect=self._toggle_selected_connection,
+            on_new_profile=self._create_new_profile,
+            on_duplicate_profile=self._duplicate_selected_profile,
+            on_delete_profile=self._delete_selected_profile,
+            on_open_settings=lambda: self.open_settings_dialog(0),
+            on_open_about=lambda: self.open_settings_dialog(2),
+            on_drawer_toggled=self._on_compact_drawer_toggled,
+            on_open_appearance=self.open_appearance_menu,
+        )
+        self._subview_page = self._build_subview_page()
+
+        self._root_stack.addWidget(self._classic_page)
+        self._root_stack.addWidget(self._openvpn_view)
+        self._root_stack.addWidget(self._hero_view)
+        self._root_stack.addWidget(self._compact_tabs_view)
+        self._root_stack.addWidget(self._subview_page)
+
+        # Sinais internos para marshaling de callbacks assíncronos -> UI thread
+        self._gateway_result_signal.connect(self._on_gateway_result_ready)
+        self._diag_test_result_signal.connect(self._on_diag_test_result_ready)
+        self._email_test_result_signal.connect(self._on_email_test_result_ready)
+
+        # Conecta ponte Store -> UI
+        self._bridge.state_changed.connect(self._on_state_changed)
+        self._bridge.profiles_changed.connect(self._on_profiles_changed)
+        self._bridge.log_added.connect(self._on_log_added)
+        self._bridge.logs_cleared.connect(self._on_logs_cleared)
+        self._bridge.settings_changed.connect(self._on_settings_changed)
+        self._bridge.diagnostics_changed.connect(self._on_diagnostics_changed)
+
+        # Estado inicial
+        self._log_panel.set_entries(self._store.logs)
+        self._refresh_mock_banner()
+        self._on_profiles_changed(self._store.profiles)
+        self._on_state_changed(self._store.state)
+        self._on_diagnostics_changed(self._store.diagnostics)
+
+        initial_compact = self._store.settings.compact_mode and bool(self._store.profiles)
+        self.set_compact_mode(initial_compact, persist=False)
+        self.apply_ui_preferences(self._store.settings, force=True)
+
+    def _build_classic_page(self) -> QWidget:
+        page = QWidget()
+        root = QHBoxLayout(page)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
@@ -107,7 +287,7 @@ class MainWindow(QMainWindow):
         side_actions = QHBoxLayout()
         side_actions.setSpacing(8)
         self._settings_btn = QPushButton("Configurações")
-        self._settings_btn.clicked.connect(self.open_settings_dialog)
+        self._settings_btn.clicked.connect(lambda: self.open_settings_dialog(0))
         side_actions.addWidget(self._settings_btn, 1)
         side_layout.addLayout(side_actions)
 
@@ -141,6 +321,14 @@ class MainWindow(QMainWindow):
         self._expand_btn.clicked.connect(lambda: self.set_compact_mode(False))
         compact_layout.addWidget(self._expand_btn)
 
+        self._compact_visual_btn = QPushButton("Visual ▾")
+        self._compact_visual_btn.setObjectName("CompactChipButton")
+        self._compact_visual_btn.setToolTip("Alterar layout da janela e tema")
+        self._compact_visual_btn.clicked.connect(
+            lambda: self.open_appearance_menu(self._compact_visual_btn)
+        )
+        compact_layout.addWidget(self._compact_visual_btn)
+
         self._compact_logs_btn = QPushButton("Logs")
         self._compact_logs_btn.clicked.connect(self.focus_logs)
         compact_layout.addWidget(self._compact_logs_btn)
@@ -152,7 +340,7 @@ class MainWindow(QMainWindow):
         compact_layout.addWidget(self._compact_settings_btn)
 
         self._compact_about_btn = QPushButton("i")
-        self._compact_about_btn.setToolTip("Sobre o SNXLinux")
+        self._compact_about_btn.setToolTip(f"Sobre o {APP_NAME}")
         self._compact_about_btn.setFixedWidth(34)
         self._compact_about_btn.clicked.connect(lambda: self.open_settings_dialog(2))
         compact_layout.addWidget(self._compact_about_btn)
@@ -166,12 +354,20 @@ class MainWindow(QMainWindow):
         expanded_layout.setSpacing(8)
 
         expanded_label = QLabel("Gerenciamento de Perfis & Logs")
-        expanded_label.setStyleSheet("color: #94A3B8; font-size: 12px; font-weight: 600;")
+        expanded_label.setObjectName("FieldLabel")
         expanded_layout.addWidget(expanded_label)
         expanded_layout.addStretch(1)
 
+        self._expanded_visual_btn = QPushButton("Visual ▾")
+        self._expanded_visual_btn.setObjectName("CompactChipButton")
+        self._expanded_visual_btn.setToolTip("Alterar layout da janela e tema")
+        self._expanded_visual_btn.clicked.connect(
+            lambda: self.open_appearance_menu(self._expanded_visual_btn)
+        )
+        expanded_layout.addWidget(self._expanded_visual_btn)
+
         self._expanded_about_btn = QPushButton("i")
-        self._expanded_about_btn.setToolTip("Sobre o SNXLinux")
+        self._expanded_about_btn.setToolTip(f"Sobre o {APP_NAME}")
         self._expanded_about_btn.setFixedWidth(34)
         self._expanded_about_btn.clicked.connect(lambda: self.open_settings_dialog(2))
         expanded_layout.addWidget(self._expanded_about_btn)
@@ -182,20 +378,6 @@ class MainWindow(QMainWindow):
 
         right_layout.addWidget(self._expanded_bar)
 
-        self._diagnostics_banner = DiagnosticsBanner(on_recheck=self._recheck_diagnostics)
-        right_layout.addWidget(self._diagnostics_banner)
-
-        self._mock_banner = QFrame()
-        self._mock_banner.setObjectName("MockBanner")
-        mock_layout = QHBoxLayout(self._mock_banner)
-        mock_layout.setContentsMargins(12, 7, 12, 7)
-        mock_lbl = QLabel(
-            "Modo Simulação (MockVPNBackend) ativo — conexões e túnel estão simulados."
-        )
-        mock_lbl.setStyleSheet("color: #7DD3FC; font-weight: 600; font-size: 12px;")
-        mock_layout.addWidget(mock_lbl)
-        right_layout.addWidget(self._mock_banner)
-
         self._status_card = StatusCardWidget(
             on_connect_clicked=self._handle_connect_clicked,
             on_disconnect_clicked=self._handle_disconnect_clicked,
@@ -204,67 +386,307 @@ class MainWindow(QMainWindow):
 
         self._splitter = QSplitter(Qt.Orientation.Vertical)
         self._splitter.setChildrenCollapsible(False)
-
-        self._editor = ProfileEditorWidget(
-            on_profile_changed=self._handle_profile_edited,
-            on_detect_gateway=self._handle_detect_gateway,
-        )
-        editor_scroll = QScrollArea()
-        editor_scroll.setWidgetResizable(True)
-        editor_scroll.setWidget(self._editor)
-        self._splitter.addWidget(editor_scroll)
-
-        self._log_panel = LogPanelWidget(on_clear_requested=self._store.clear_logs)
+        self._splitter.addWidget(self._editor_scroll)
         self._splitter.addWidget(self._log_panel)
         self._splitter.setSizes([430, 190])
 
         right_layout.addWidget(self._splitter, 1)
-        root.addWidget(right_panel, 1)
+        self._classic_right_clamped = ClampedContentWidget(right_panel, max_width=1440)
+        root.addWidget(self._classic_right_clamped, 1)
+        return page
 
-        # Sinais internos para marshaling de callbacks assíncronos -> UI thread
-        self._gateway_result_signal.connect(self._on_gateway_result_ready)
-        self._diag_test_result_signal.connect(self._on_diag_test_result_ready)
-        self._email_test_result_signal.connect(self._on_email_test_result_ready)
+    def _build_subview_page(self) -> QWidget:
+        page = QWidget()
+        page.setObjectName("SubViewPage")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        # Conecta ponte Store -> UI
-        self._bridge.state_changed.connect(self._on_state_changed)
-        self._bridge.profiles_changed.connect(self._on_profiles_changed)
-        self._bridge.log_added.connect(self._on_log_added)
-        self._bridge.logs_cleared.connect(self._on_logs_cleared)
-        self._bridge.settings_changed.connect(self._on_settings_changed)
-        self._bridge.diagnostics_changed.connect(self._on_diagnostics_changed)
+        header = QFrame()
+        header.setObjectName("MinimalHeader")
+        h_outer = QVBoxLayout(header)
+        h_outer.setContentsMargins(0, 0, 0, 0)
+        h_outer.setSpacing(0)
 
-        # Estado inicial
-        self._log_panel.set_entries(self._store.logs)
-        self._refresh_mock_banner()
-        self._on_profiles_changed(self._store.profiles)
-        self._on_state_changed(self._store.state)
-        self._on_diagnostics_changed(self._store.diagnostics)
+        header_inner = QWidget()
+        h_layout = QHBoxLayout(header_inner)
+        h_layout.setContentsMargins(14, 10, 14, 10)
+        h_layout.setSpacing(8)
 
-        initial_compact = self._store.settings.compact_mode and bool(self._store.profiles)
-        self.set_compact_mode(initial_compact, persist=False)
+        self._subview_back_btn = QPushButton("← Voltar")
+        self._subview_back_btn.clicked.connect(self._close_subview)
+        h_layout.addWidget(self._subview_back_btn)
+
+        self._subview_title = QLabel("Editar Perfil")
+        self._subview_title.setObjectName("SectionHeader")
+        h_layout.addWidget(self._subview_title)
+        h_layout.addStretch(1)
+
+        self._subview_profile_actions = QWidget()
+        pa_layout = QHBoxLayout(self._subview_profile_actions)
+        pa_layout.setContentsMargins(0, 0, 0, 0)
+        pa_layout.setSpacing(6)
+
+        sub_new = QPushButton("+ Novo")
+        sub_new.setObjectName("PrimaryButton")
+        sub_new.clicked.connect(self._create_new_profile)
+        pa_layout.addWidget(sub_new)
+
+        self._subview_dup_btn = QPushButton("Duplicar")
+        self._subview_dup_btn.clicked.connect(self._duplicate_selected_profile)
+        pa_layout.addWidget(self._subview_dup_btn)
+
+        self._subview_del_btn = QPushButton("Excluir")
+        self._subview_del_btn.setObjectName("DangerButton")
+        self._subview_del_btn.clicked.connect(self._delete_selected_profile)
+        pa_layout.addWidget(self._subview_del_btn)
+
+        h_layout.addWidget(self._subview_profile_actions)
+        h_outer.addWidget(ClampedContentWidget(header_inner, max_width=840))
+        layout.addWidget(header)
+
+        content_wrap = QWidget()
+        self._subview_content_layout = QVBoxLayout(content_wrap)
+        self._subview_content_layout.setContentsMargins(14, 12, 14, 12)
+        self._subview_content_layout.setSpacing(8)
+        layout.addWidget(ClampedContentWidget(content_wrap, max_width=840), 1)
+
+        return page
+
+    # ==================== PROPRIEDADES & TROCA DINÂMICA DE UI ====================
 
     @property
     def is_compact_mode(self) -> bool:
         return self._is_compact
 
+    @property
+    def current_ui_layout(self) -> UILayoutMode:
+        return self._current_layout
+
+    def apply_ui_preferences(self, settings: AppSettings, force: bool = False) -> None:
+        """Aplica tema visual e layout de interface imediatamente sem reiniciar."""
+        theme = settings.ui_theme
+        if force or self._current_theme != theme:
+            self._current_theme = theme
+            app = QApplication.instance()
+            if isinstance(app, QApplication):
+                app.setStyleSheet(stylesheet_for_theme(theme))
+            is_dark = theme != UITheme.LIGHT
+            self._openvpn_view.set_dark_mode(is_dark)
+            self._hero_view.set_dark_mode(is_dark)
+            self._compact_tabs_view.set_dark_mode(is_dark)
+
+        if force or self._current_layout != settings.ui_layout:
+            self.set_ui_layout(settings.ui_layout)
+
+    def set_ui_layout(self, layout: UILayoutMode) -> None:
+        """Alterna dinamicamente entre Alternativas A, B, C e Clássico."""
+        self._current_layout = layout
+        self._active_subview_mode = None
+
+        if layout == UILayoutMode.CLASSIC:
+            self._mount_shared_panels("classic")
+            self._root_stack.setCurrentWidget(self._classic_page)
+        elif layout == UILayoutMode.OPENVPN_CARDS:
+            self._mount_shared_panels("classic")
+            self._root_stack.setCurrentWidget(self._openvpn_view)
+        elif layout == UILayoutMode.HERO_RING:
+            self._mount_shared_panels("classic")
+            self._root_stack.setCurrentWidget(self._hero_view)
+        elif layout == UILayoutMode.COMPACT_BAR:
+            self._mount_shared_panels("compact_tabs")
+            self._root_stack.setCurrentWidget(self._compact_tabs_view)
+
+        self._apply_window_geometry()
+
+    def _mount_shared_panels(self, target: str) -> None:
+        """Move editor/logs com segurança entre layouts mantendo o mesmo pai raiz."""
+        self._panel_mount_target = target
+        if target == "classic":
+            if self._splitter.indexOf(self._editor_scroll) == -1:
+                self._splitter.insertWidget(0, self._editor_scroll)
+            if self._splitter.indexOf(self._log_panel) == -1:
+                self._splitter.addWidget(self._log_panel)
+            self._editor_scroll.setVisible(True)
+            self._log_panel.setVisible(True)
+            self._splitter.setSizes([430, 190])
+        elif target == "compact_tabs":
+            ed_slot = self._compact_tabs_view.editor_slot_layout
+            if ed_slot.indexOf(self._editor_scroll) == -1:
+                ed_slot.addWidget(self._editor_scroll)
+            lg_slot = self._compact_tabs_view.logs_slot_layout
+            if lg_slot.indexOf(self._log_panel) == -1:
+                lg_slot.addWidget(self._log_panel)
+            self._editor_scroll.setVisible(True)
+            self._log_panel.setVisible(True)
+        elif target == "subview_editor":
+            if self._splitter.indexOf(self._log_panel) == -1:
+                self._splitter.addWidget(self._log_panel)
+            if self._subview_content_layout.indexOf(self._editor_scroll) == -1:
+                self._subview_content_layout.addWidget(self._editor_scroll)
+            self._editor_scroll.setVisible(True)
+        elif target == "subview_logs":
+            if self._splitter.indexOf(self._editor_scroll) == -1:
+                self._splitter.insertWidget(0, self._editor_scroll)
+            if self._subview_content_layout.indexOf(self._log_panel) == -1:
+                self._subview_content_layout.addWidget(self._log_panel)
+            self._log_panel.setVisible(True)
+
+    def _open_subview(self, mode: str, profile_id: Optional[UUID] = None) -> None:
+        if mode == "editor":
+            if profile_id is not None and self._store.selected_profile_id != profile_id:
+                self._store.select_profile(profile_id)
+            else:
+                self._sync_editor_to_selected()
+            self._mount_shared_panels("subview_editor")
+            self._subview_title.setText("Configuração do Perfil")
+            self._subview_profile_actions.setVisible(True)
+            has_sel = self._store.selected_profile_id is not None
+            self._subview_dup_btn.setEnabled(has_sel)
+            self._subview_del_btn.setEnabled(has_sel)
+        else:
+            self._mount_shared_panels("subview_logs")
+            self._subview_title.setText("Logs em Tempo Real")
+            self._subview_profile_actions.setVisible(False)
+
+        self._active_subview_mode = mode
+        self._root_stack.setCurrentWidget(self._subview_page)
+        self._apply_window_geometry()
+
+    def _close_subview(self) -> None:
+        self._active_subview_mode = None
+        if self._current_layout == UILayoutMode.HERO_RING:
+            self._mount_shared_panels("classic")
+            self._root_stack.setCurrentWidget(self._hero_view)
+        elif self._current_layout == UILayoutMode.COMPACT_BAR:
+            self._mount_shared_panels("compact_tabs")
+            self._root_stack.setCurrentWidget(self._compact_tabs_view)
+        elif self._current_layout == UILayoutMode.CLASSIC:
+            self._mount_shared_panels("classic")
+            self._root_stack.setCurrentWidget(self._classic_page)
+        else:
+            self._mount_shared_panels("classic")
+            self._root_stack.setCurrentWidget(self._openvpn_view)
+        self._apply_window_geometry()
+
+    def _on_compact_drawer_toggled(self, expanded: bool) -> None:
+        if self._current_layout == UILayoutMode.COMPACT_BAR:
+            if expanded and self._panel_mount_target != "compact_tabs":
+                self._mount_shared_panels("compact_tabs")
+            self._apply_window_geometry()
+
+    def _build_appearance_menu(self) -> QMenu:
+        """Constrói menu rápido direto na janela para troca de interface e tema."""
+        menu = QMenu(self)
+
+        header_layout = QAction("Estilo da Interface", menu)
+        header_layout.setEnabled(False)
+        menu.addAction(header_layout)
+
+        layout_group = QActionGroup(menu)
+        layout_group.setExclusive(True)
+        for mode, label in (
+            (UILayoutMode.OPENVPN_CARDS, "Cartões OpenVPN — Prático (Alt. A)"),
+            (UILayoutMode.HERO_RING, "Botão Central — Simples / Zen (Alt. B)"),
+            (UILayoutMode.COMPACT_BAR, "Barra Ultra-Compacta + Abas (Alt. C)"),
+            (UILayoutMode.CLASSIC, "Completa — Sidebar, Editor e Logs (Avançado)"),
+        ):
+            act = QAction(label, menu)
+            act.setCheckable(True)
+            act.setChecked(self._store.settings.ui_layout == mode)
+            act.triggered.connect(lambda _c=False, m=mode: self._store.set_ui_layout(m))
+            layout_group.addAction(act)
+            menu.addAction(act)
+
+        menu.addSeparator()
+
+        header_theme = QAction("Tema Visual", menu)
+        header_theme.setEnabled(False)
+        menu.addAction(header_theme)
+
+        theme_group = QActionGroup(menu)
+        theme_group.setExclusive(True)
+        for th, label in (
+            (UITheme.DARK, "Escuro Minimalista"),
+            (UITheme.LIGHT, "Claro / Nativo"),
+        ):
+            act = QAction(label, menu)
+            act.setCheckable(True)
+            act.setChecked(self._store.settings.ui_theme == th)
+            act.triggered.connect(lambda _c=False, t=th: self._store.set_ui_theme(t))
+            theme_group.addAction(act)
+            menu.addAction(act)
+
+        return menu
+
+    def open_appearance_menu(self, anchor: Optional[QWidget] = None) -> None:
+        menu = self._build_appearance_menu()
+        if anchor is not None:
+            pos = anchor.mapToGlobal(QPoint(0, anchor.height() + 4))
+        else:
+            pos = self.mapToGlobal(self.rect().center())
+        menu.exec(pos)
+
+    def _resize_if_not_maximized(self, width: int, height: int) -> None:
+        if not self.isMaximized():
+            self.resize(width, height)
+
+    def _apply_window_geometry(self) -> None:
+        extra_h = 0
+        if not self._diagnostics_banner.isHidden():
+            extra_h += 68
+        if not self._mock_banner.isHidden():
+            extra_h += 42
+
+        if self._active_subview_mode is not None:
+            self.setMinimumSize(560, 480)
+            self._resize_if_not_maximized(680, 640)
+            return
+
+        layout = self._current_layout
+        if layout == UILayoutMode.OPENVPN_CARDS:
+            self.setMinimumSize(390, 440)
+            self._resize_if_not_maximized(430, 540 + extra_h)
+        elif layout == UILayoutMode.HERO_RING:
+            self.setMinimumSize(370, 440)
+            self._resize_if_not_maximized(410, 505 + extra_h)
+        elif layout == UILayoutMode.COMPACT_BAR:
+            if self._compact_tabs_view.is_drawer_expanded:
+                self.setMinimumSize(600, 500)
+                self._resize_if_not_maximized(740, 620 + extra_h)
+            else:
+                base_h = 168 + extra_h
+                self.setMinimumSize(490, max(145, base_h - 14))
+                self._resize_if_not_maximized(545, base_h)
+        else:
+            if self._is_compact:
+                self.setMinimumSize(520, 230)
+                self._resize_if_not_maximized(620, 295 + extra_h)
+            else:
+                self.setMinimumSize(860, 620)
+                self._resize_if_not_maximized(1080, 780)
+
     def set_compact_mode(self, compact: bool, persist: bool = True) -> None:
-        """Alterna entre visualização compacta e visualização completa com editor/logs."""
+        """Alterna o modo compacto/expandido do layout clássico e gaveta C quando ativa."""
         self._is_compact = compact
         if compact:
             self._sidebar.setVisible(False)
             self._splitter.setVisible(False)
             self._expanded_bar.setVisible(False)
             self._compact_bar.setVisible(True)
-            self.setMinimumSize(500, 230)
-            self.resize(600, 295)
+            self._classic_right_clamped.set_max_width(720)
         else:
             self._compact_bar.setVisible(False)
             self._expanded_bar.setVisible(True)
             self._sidebar.setVisible(True)
             self._splitter.setVisible(True)
-            self.setMinimumSize(860, 620)
-            self.resize(1080, 780)
+            self._classic_right_clamped.set_max_width(1440)
+
+        if self._current_layout == UILayoutMode.COMPACT_BAR:
+            self._compact_tabs_view.set_drawer_expanded(not compact, notify=False)
+            self._apply_window_geometry()
+        elif self._current_layout == UILayoutMode.CLASSIC and self._active_subview_mode is None:
+            self._apply_window_geometry()
 
         if persist:
             self._store.set_compact_mode(compact)
@@ -291,13 +713,18 @@ class MainWindow(QMainWindow):
             self.show_and_focus()
 
     def focus_logs(self) -> None:
-        if self._is_compact:
-            self.set_compact_mode(False)
+        if self._current_layout == UILayoutMode.CLASSIC:
+            if self._is_compact:
+                self.set_compact_mode(False)
+            sizes = self._splitter.sizes()
+            if len(sizes) == 2 and sizes[1] < 160:
+                total = max(400, sum(sizes))
+                self._splitter.setSizes([int(total * 0.55), int(total * 0.45)])
+        elif self._current_layout == UILayoutMode.COMPACT_BAR:
+            self._compact_tabs_view.set_drawer_expanded(True, 1)
+        else:
+            self._open_subview("logs")
         self.show_and_focus()
-        sizes = self._splitter.sizes()
-        if len(sizes) == 2 and sizes[1] < 160:
-            total = max(400, sum(sizes))
-            self._splitter.setSizes([int(total * 0.55), int(total * 0.45)])
 
     def open_settings_dialog(self, initial_tab: int = 0) -> None:
         dialog = SettingsDialog(
@@ -329,21 +756,57 @@ class MainWindow(QMainWindow):
     def disconnect_vpn(self) -> None:
         self._loop_runner.submit(self._store.disconnect())
 
-    # ==================== HANDLERS DA SIDEBAR & EDITOR ====================
+    # ==================== HANDLERS DE PERFIS, CONEXÃO & EDITOR ====================
+
+    def _select_profile_by_id(self, profile_id: UUID) -> None:
+        if self._store.selected_profile_id != profile_id:
+            self._store.select_profile(profile_id)
+        else:
+            self._sync_editor_to_selected()
+
+    def _handle_card_toggle(self, profile_id: UUID) -> None:
+        active_id = self._store.active_profile_id
+        if active_id == profile_id and (
+            self._store.state.is_active_tunnel or self._store.state.is_busy
+        ):
+            self.disconnect_vpn()
+            return
+        self.connect_profile_by_id(profile_id)
+
+    def _toggle_selected_connection(self) -> None:
+        if self._store.state.is_active_tunnel or self._store.state.is_busy:
+            self.disconnect_vpn()
+            return
+        selected_id = self._store.selected_profile_id
+        if selected_id is not None:
+            self.connect_profile_by_id(selected_id)
 
     def _create_new_profile(self) -> None:
-        if self._is_compact:
-            self.set_compact_mode(False)
         idx = len(self._store.profiles) + 1
-        self._store.create_profile(name=f"Perfil VPN {idx}", server_address="")
+        profile = self._store.create_profile(name=f"Perfil VPN {idx}", server_address="")
+        if self._current_layout == UILayoutMode.CLASSIC:
+            if self._is_compact:
+                self.set_compact_mode(False)
+        elif self._current_layout == UILayoutMode.COMPACT_BAR:
+            self._compact_tabs_view.set_drawer_expanded(True, 0)
+        else:
+            self._open_subview("editor", profile.id)
+
+    def _duplicate_selected_profile(self) -> None:
+        pid = self._store.selected_profile_id
+        if pid is not None:
+            self._store.duplicate_profile(pid)
+
+    def _delete_selected_profile(self) -> None:
+        pid = self._store.selected_profile_id
+        if pid is not None:
+            self._confirm_delete_profile(pid)
 
     def _on_compact_profile_changed(self, _index: int) -> None:
         raw_id = self._compact_profile_combo.currentData()
         if not raw_id:
             return
-        pid = UUID(str(raw_id))
-        if self._store.selected_profile_id != pid:
-            self._store.select_profile(pid)
+        self._select_profile_by_id(UUID(str(raw_id)))
 
     def _on_sidebar_selection_changed(
         self,
@@ -355,11 +818,7 @@ class MainWindow(QMainWindow):
         raw_id = current.data(Qt.ItemDataRole.UserRole)
         if not raw_id:
             return
-        pid = UUID(str(raw_id))
-        if self._store.selected_profile_id != pid:
-            self._store.select_profile(pid)
-        else:
-            self._sync_editor_to_selected()
+        self._select_profile_by_id(UUID(str(raw_id)))
 
     def _open_profile_context_menu(self, pos: QPoint) -> None:
         item = self._profile_list.itemAt(pos)
@@ -520,9 +979,41 @@ class MainWindow(QMainWindow):
         self._rebuild_sidebar_list(profiles, selected_id)
         self._rebuild_compact_combo(profiles, selected_id)
         self._sync_editor_to_selected()
-        self._status_card.update_view(
-            self._store.state,
-            self._store.get_profile(selected_id),
+        self._refresh_all_status_views()
+
+        has_sel = selected_id is not None
+        self._subview_dup_btn.setEnabled(has_sel)
+        self._subview_del_btn.setEnabled(has_sel)
+
+    def _refresh_all_status_views(self) -> None:
+        profiles = self._store.profiles
+        selected_id = self._store.selected_profile_id
+        selected = self._store.get_profile(selected_id)
+        active_id = self._store.active_profile_id
+        state = self._store.state
+
+        self._status_card.update_view(state, selected)
+        self._openvpn_view.update_view(
+            profiles=profiles,
+            selected_id=selected_id,
+            active_id=active_id,
+            state=state,
+            diagnostics=self._store.diagnostics,
+            mock_mode=self._store.effective_mock_mode,
+        )
+        self._hero_view.update_view(
+            profiles=profiles,
+            selected_id=selected_id,
+            selected_profile=selected,
+            active_id=active_id,
+            state=state,
+        )
+        self._compact_tabs_view.update_view(
+            profiles=profiles,
+            selected_id=selected_id,
+            selected_profile=selected,
+            active_id=active_id,
+            state=state,
         )
 
     def _rebuild_sidebar_list(
@@ -603,10 +1094,9 @@ class MainWindow(QMainWindow):
         self._editor.load_profile(profile, saved_pwd)
 
     def _on_state_changed(self, state: ConnectionState) -> None:
-        selected = self._store.get_profile(self._store.selected_profile_id)
-        self._status_card.update_view(state, selected)
         self._rebuild_sidebar_list(self._store.profiles, self._store.selected_profile_id)
         self._rebuild_compact_combo(self._store.profiles, self._store.selected_profile_id)
+        self._refresh_all_status_views()
 
         if state.status == ConnectionStatus.AWAITING_MFA:
             self._open_mfa_dialog(state.mfa_prompt or "")
@@ -636,18 +1126,30 @@ class MainWindow(QMainWindow):
     def _on_logs_cleared(self) -> None:
         self._log_panel.clear_entries()
 
-    def _on_settings_changed(self, _settings: AppSettings) -> None:
+    def _on_settings_changed(self, settings: AppSettings) -> None:
         self._refresh_mock_banner()
         self._diagnostics_banner.update_diagnostics(
             self._store.diagnostics,
             self._store.effective_mock_mode,
         )
+        self._update_banners_visibility()
+        self.apply_ui_preferences(settings)
+        self._refresh_all_status_views()
 
     def _on_diagnostics_changed(self, diagnostics: SystemDiagnostics) -> None:
         self._diagnostics_banner.update_diagnostics(
             diagnostics,
             self._store.effective_mock_mode,
         )
+        self._update_banners_visibility()
+        self._refresh_all_status_views()
 
     def _refresh_mock_banner(self) -> None:
         self._mock_banner.setVisible(self._store.effective_mock_mode)
+        self._update_banners_visibility()
+
+    def _update_banners_visibility(self) -> None:
+        any_visible = (
+            not self._diagnostics_banner.isHidden() or not self._mock_banner.isHidden()
+        )
+        self._banners_container.setVisible(any_visible)

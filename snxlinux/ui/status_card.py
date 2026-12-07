@@ -54,13 +54,13 @@ class StatusCardWidget(QFrame):
         badge_row.addWidget(self._dot)
 
         self._status_title = QLabel("Desconectado")
-        self._status_title.setStyleSheet("color: #F8FAFC; font-size: 16px; font-weight: 700;")
+        self._status_title.setObjectName("StatusTitle")
         badge_row.addWidget(self._status_title)
         badge_row.addStretch(1)
         status_col.addLayout(badge_row)
 
         self._subtitle = QLabel("Selecione ou crie um perfil para conectar.")
-        self._subtitle.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        self._subtitle.setObjectName("MutedText")
         self._subtitle.setWordWrap(True)
         status_col.addWidget(self._subtitle)
 
@@ -89,12 +89,9 @@ class StatusCardWidget(QFrame):
 
         # Banner de erro / aviso de degradação
         self._alert_box = QLabel("")
+        self._alert_box.setObjectName("AlertError")
         self._alert_box.setWordWrap(True)
         self._alert_box.setVisible(False)
-        self._alert_box.setStyleSheet(
-            "background-color: #2A161B; border: 1px solid #EF4444; "
-            "border-radius: 7px; padding: 8px 10px; color: #FECACA; font-size: 12px;"
-        )
         root.addWidget(self._alert_box)
 
         self._timer = QTimer(self)
@@ -135,10 +132,9 @@ class StatusCardWidget(QFrame):
             self._action_btn.setText("Desconectar")
             self._action_btn.setObjectName("DisconnectButton")
             self._action_btn.setEnabled(True)
-            self._alert_box.setStyleSheet(
-                "background-color: #2D2112; border: 1px solid #F59E0B; "
-                "border-radius: 7px; padding: 8px 10px; color: #FDE68A; font-size: 12px;"
-            )
+            self._alert_box.setObjectName("AlertWarning")
+            self._alert_box.style().unpolish(self._alert_box)
+            self._alert_box.style().polish(self._alert_box)
             self._alert_box.setText(state.degraded_reason or state.status_message)
             self._alert_box.setVisible(True)
         elif status in (
@@ -168,10 +164,9 @@ class StatusCardWidget(QFrame):
                 if state.error.suggestion:
                     msg += f"<br><i>Sugestão: {state.error.suggestion}</i>"
                 self._alert_box.setText(msg)
-                self._alert_box.setStyleSheet(
-                    "background-color: #2A161B; border: 1px solid #EF4444; "
-                    "border-radius: 7px; padding: 8px 10px; color: #FECACA; font-size: 12px;"
-                )
+                self._alert_box.setObjectName("AlertError")
+                self._alert_box.style().unpolish(self._alert_box)
+                self._alert_box.style().polish(self._alert_box)
                 self._alert_box.setVisible(True)
             else:
                 self._alert_box.setVisible(False)
