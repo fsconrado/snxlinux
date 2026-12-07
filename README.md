@@ -1,44 +1,109 @@
-# SNXLinux
+<p align="center">
+  <img src="assets/snxlinux.png" alt="Logo SNXLinux" width="96" />
+</p>
 
-Gerenciador gráfico nativo para Linux da VPN corporativa compatível com **Check Point** utilizando o motor **`snx-rs` (`snxctl` + serviço `systemd`)**, construído em **Python 3.11+ / PySide6 (Qt6)**.
+<h1 align="center">SNXLinux</h1>
 
-Projetado para oferecer uma experiência simples para usuários iniciantes e controle completo para usuários avançados — sem precisar usar o terminal no dia a dia.
+<p align="center">
+  <strong>Cliente gráfico nativo para Linux da VPN corporativa compatível com Check Point (<code>snx-rs</code> / <code>snxctl</code>)</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/fsconrado/snxlinux/actions/workflows/tests.yml">
+    <img src="https://github.com/fsconrado/snxlinux/actions/workflows/tests.yml/badge.svg" alt="Tests" />
+  </a>
+  <a href="https://github.com/fsconrado/snxlinux/releases/tag/v1.4.1">
+    <img src="https://img.shields.io/badge/vers%C3%A3o-v1.4.1-0284C7" alt="Versão v1.4.1" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-16A34A" alt="Licença MIT" />
+  </a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/UI-PySide6%20%2F%20Qt6-41CD52" alt="PySide6 / Qt6" />
+  <img src="https://img.shields.io/badge/SO-Linux-FCC624?logo=linux&logoColor=black" alt="Linux" />
+</p>
+
+<p align="center">
+  <a href="#galeria-de-interfaces">Interfaces</a> •
+  <a href="#recursos-principais">Recursos</a> •
+  <a href="#1-pr%C3%A9-requisitos-do-sistema">Pré-requisitos</a> •
+  <a href="#2-instala%C3%A7%C3%A3o-r%C3%A1pida">Instalação</a> •
+  <a href="SECURITY.md">Segurança</a> •
+  <a href="CONTRIBUTING.md">Contribuir</a> •
+  <a href="#autor-cr%C3%A9ditos-e-apoio">Apoiar</a>
+</p>
+
+---
+
+O **SNXLinux** é uma interface gráfica nativa em **Python 3.11+ / PySide6 (Qt6)** feita para controlar o motor **`snx-rs` (`snxctl` + serviço `systemd`)** sem precisar lidar com comandos manuais no terminal, arquivos `.conf` na mão ou senhas em texto puro.
+
+Pensado para atender desde usuários iniciantes (preencher servidor, usuário, senha e clicar em conectar) até administradores que precisam de rotas customizadas, controle de MTU, transporte IPsec e logs sanitizados em tempo real.
+
+---
+
+## Galeria de Interfaces
+
+Alterne **ao vivo** pelo botão **`Visual ▾`** na própria janela entre **4 layouts** e **2 temas** (Escuro Minimalista e Claro / Nativo):
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Cartões de Perfil — Prático (Alt. A)</strong><br />
+      <sub>Switch individual com telemetria inline no card ativo</sub><br /><br />
+      <img src="docs/screenshots/layout_cards_dark.png" alt="SNXLinux Modo Cartões (Tema Escuro)" width="320" />
+    </td>
+    <td align="center" width="50%">
+      <strong>Botão Central — Zen (Alt. B)</strong><br />
+      <sub>Tema Claro / Nativo com foco absoluto no anel de conexão</sub><br /><br />
+      <img src="docs/screenshots/layout_hero_light.png" alt="SNXLinux Botão Central (Tema Claro)" width="310" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Barra Ultra-Compacta + Abas (Alt. C)</strong><br />
+      <sub>Mínimo espaço na tela com gaveta retrátil (<code>Perfil</code> | <code>Logs</code>)</sub><br /><br />
+      <img src="docs/screenshots/layout_compact_dark.png" alt="SNXLinux Barra Compacta" width="380" />
+    </td>
+    <td align="center" width="50%">
+      <strong>Completa — Sidebar, Editor e Logs</strong><br />
+      <sub>Visualização completa com organização progressiva em 3 níveis</sub><br /><br />
+      <img src="docs/screenshots/layout_classic_dark.png" alt="SNXLinux Modo Completo" width="420" />
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Recursos Principais
 
-- **4 Estilos de Interface + Tema Claro/Escuro (troca ao vivo pelo botão `Visual ▾`):**
-  - **Cartões de Perfil (Alt. A):** lista limpa com switch individual e telemetria inline.
-  - **Botão Central — Zen (Alt. B):** botão circular central com anel de status, cronômetro e seletor de perfil.
-  - **Barra Ultra-Compacta + Abas (Alt. C):** janela enxuta com gaveta expansível em abas (`Perfil` e `Logs`).
-  - **Completa (Avançado):** barra lateral de perfis, editor e painel de logs simultâneos.
-- **UX Progressiva em 3 Níveis:**
-  1. **Essencial:** Nome, Servidor, Porta, Detectar Servidor, Usuário, Senha e Keyring.
-  2. **Conexão e Certificados:** Autenticação, `login-type`, Protocolo (`SSL` / `IPsec`), IKEv1/IKEv2, certificado `.p12`/`.pfx` e CA customizada.
-  3. **Avançado:** Health-Check TCP, rotas adicionais (com normalização automática de IPv4 sem máscara para `/32`), MTU (`1350` / `Auto`), transporte IPsec (`udp` / `tcpt` / `kernel`), `set-routing-domains`, `default-route`, `disable-ipv6`, reconexão automática/persistente e argumentos extras.
+- **UX Progressiva em 3 Níveis (sem restringir ninguém):**
+  1. **Essencial:** Nome do Perfil, Servidor, Porta, Detectar Servidor, Usuário, Senha e Keyring.
+  2. **Conexão e Certificados (1 clique):** Autenticação (`Auto`, Senha, Senha + Token/OTP, Certificado `.p12`/`.pfx`, SAML/SSO), `login-type`, Protocolo (`SSL` / `IPsec`), IKEv1/IKEv2, ignorar certificado autoassinado e CA customizada.
+  3. **Avançado (1 clique):** Health-Check TCP, `ike-persist`, **Rotas adicionais** (normaliza IPv4 sem máscara automaticamente para `/32` evitando conflito com Wi-Fi local), **MTU** (`1350` / `Auto`), transporte IPsec (`udp` / `tcpt` / `kernel`), `set-routing-domains`, `default-route`, `disable-ipv6`, reconexão automática/persistente e argumentos extras.
 - **Ícone dinâmico na bandeja do sistema (`QSystemTrayIcon`):**
   - **Vermelho:** Desconectado / Erro (`✕`)
   - **Laranja:** Conectando, Reconectando, Desconectando, Aguardando MFA/OTP ou Degradado
   - **Verde com check (`✓`):** Conectado e saudável
-- **Instância única:** evita abrir múltiplas janelas ou ícones duplicados na bandeja; tentar abrir novamente foca a janela ativa.
-- **Integração segura com `snx-rs` / `snxctl` 6.7.0+:**
-  - Senhas salvas exclusivamente no **GNOME Keyring / KWallet** via `keyring` (nunca em JSON ou `.conf`).
-  - Arquivos `.conf` gerados em `~/.config/snx-rs/` com permissão `0600`.
-  - Suporte interativo a senha e código **2FA / Token / OTP** via Pseudo-Terminal (`pty.openpty()`).
+- **Instância única (`QLocalServer`):** clicar novamente no atalho traz a janela já aberta para frente, sem duplicar processo nem ícone na bandeja.
+- **Suporte interativo completo ao `snx-rs` / `snxctl` 6.7.0+:**
+  - Envio seguro de senha do Keyring e modal nativo para código **2FA / Token / OTP** via Pseudo-Terminal (`pty.openpty()`).
   - Auto-recuperação automática de sessão presa no daemon (`another connection is already in progress`).
-- **Monitoramento em 3 camadas + D-Bus:** daemon `snxctl`, interface de rede no kernel (`snx-tun`, `snx-xfrm`, `tun*`) e Health-Check TCP com medição de latência, além de reconexão automática após suspensão ou troca de rede.
-- **Notificação opcional por E-mail (SMTP):** envia um aviso opcional quando o túnel recebe um IP (senha SMTP armazenada no Keyring).
-- **Logs sanitizados em tempo real:** remove sequências ANSI e mascara senhas/OTP (`••••••••`).
+- **Monitoramento em 3 camadas + D-Bus:** daemon `snxctl`, interface de rede no kernel (`snx-tun`, `snx-xfrm`, `tun*`) e Health-Check TCP com latência (`ms`), reagindo a suspensão (`login1`) e troca de rede (`NetworkManager`).
+- **Notificação opcional por E-mail (SMTP):** avisa opcionalmente quando o túnel recebe IP (senha SMTP guardada apenas no Keyring).
+- **Arquitetura de Segurança:**
+  - GUI recusa iniciar como **`root`** — privilégios de rede ficam isolados no daemon `snx-rs`.
+  - Senhas armazenadas exclusivamente no **GNOME Keyring / KWallet** via `keyring` (nunca em JSON ou `.conf`).
+  - Arquivos `.conf` gravados com permissão restrita `0600`.
+  - Logs sanitizados em tempo real removendo sequências ANSI e mascarando senhas/OTP (`••••••••`).
 
 ---
 
 ## 1. Pré-requisitos do Sistema
 
 ### Motor `snx-rs`
-O **SNXLinux** é a interface gráfica que controla o daemon `snx-rs` e o CLI `snxctl` (versão 6.7.0+ recomendada).
+O **SNXLinux** controla o daemon `snx-rs` e o CLI `snxctl` (versão **6.7.0+** recomendada).
 
-1. Instale o pacote oficial do `snx-rs` para sua distribuição (`.deb`, `.rpm` ou via Cargo a partir do repositório oficial do projeto `snx-rs`).
+1. Instale o pacote oficial do `snx-rs` para sua distribuição (`.deb`, `.rpm` ou via Cargo a partir do projeto oficial `snx-rs`).
 2. Habilite e inicie o serviço `systemd`:
 
 ```bash
@@ -46,7 +111,7 @@ sudo systemctl enable --now snx-rs
 sudo systemctl status snx-rs
 ```
 
-> **Regra de segurança:** nunca execute a interface gráfica `snxlinux` como `root`. Apenas o serviço `systemd` do `snx-rs` opera com privilégios de rede.
+> **Regra de segurança:** nunca execute a interface gráfica `snxlinux` como `root`.
 
 ### Pacotes do Sistema (Python + Qt6 + Keyring)
 
@@ -66,7 +131,7 @@ sudo systemctl status snx-rs
 
 ---
 
-## 2. Instalação Rápida do SNXLinux
+## 2. Instalação Rápida
 
 ```bash
 git clone https://github.com/fsconrado/snxlinux.git
@@ -75,21 +140,21 @@ chmod +x scripts/install_linux.sh
 ./scripts/install_linux.sh
 ```
 
-O script cria o ambiente virtual `.venv`, instala as dependências de `requirements.txt`, copia os ícones para `~/.local/share/icons/hicolor/`, gera `~/.local/bin/snxlinux` e registra o atalho `~/.local/share/applications/snxlinux.desktop`.
+O script cria o ambiente virtual `.venv`, instala as dependências, copia os ícones do app para `~/.local/share/icons/hicolor/`, cria `~/.local/bin/snxlinux` e registra o atalho `~/.local/share/applications/snxlinux.desktop`.
 
-Se `~/.local/bin` ainda não estiver no seu `PATH`, abra pelo menu de aplicativos procurando por **SNXLinux** ou execute `~/.local/bin/snxlinux`.
+Execute procurando por **SNXLinux** no menu de aplicativos ou pelo terminal (`~/.local/bin/snxlinux`).
 
 ---
 
 ## 3. Modo Simulação (`SNXLINUX_MOCK=1`)
 
-Para testar toda a interface gráfica, troca de layouts, tema claro/escuro, MFA/OTP e logs sem precisar do `snx-rs` instalado:
+Para testar toda a interface gráfica, troca de layouts, tema claro/escuro, fluxo de MFA/OTP e logs sem precisar do `snx-rs` instalado:
 
 ```bash
 SNXLINUX_MOCK=1 .venv/bin/python -m snxlinux
 ```
 
-Também é possível ativar o **Modo Simulação (`MockVPNBackend`)** em **Configurações → Geral**.
+Também pode ser ativado em **Configurações → Geral**.
 
 ---
 
@@ -107,15 +172,24 @@ QT_QPA_PLATFORM=offscreen .venv/bin/pytest -v
 - **Sessão presa após queda brusca:** se a auto-recuperação automática não destravar o daemon, reinicie o serviço com `sudo systemctl restart snx-rs`.
 - **Erro `certificate was not trusted`:** ative **"Ignorar validação do certificado SSL do servidor"** na seção **Conexão e Certificados** do perfil ou selecione a CA institucional (`.pem`/`.crt`/`.der`).
 - **Conflito de IP com o Wi-Fi local:** em **Avançado**, adicione os IPs ou sub-redes internas em **Rotas adicionais** (ex.: `10.0.0.10/32`) e defina MTU `1350`.
-- **Senha não persistida entre sessões:** certifique-se de que o serviço Secret Service (`gnome-keyring-daemon` ou `kwalletd`) está ativo e desbloqueado.
+- **Senha não persistida entre sessões:** certifique-se de que o serviço Secret Service da sua sessão (`gnome-keyring-daemon` ou `kwalletd`) está ativo e desbloqueado.
+
+---
+
+## Contribuindo & Segurança
+
+- Leia o guia de contribuição em [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir um Pull Request.
+- Consulte [SECURITY.md](SECURITY.md) para detalhes da arquitetura de segurança e como reportar vulnerabilidades de forma privada.
 
 ---
 
 ## Autor, Créditos e Apoio
 
 - **Autor:** **Fabiano Santos Conrado** ([github.com/fsconrado](https://github.com/fsconrado))
-- **Apoio opcional:** se o **SNXLinux** ajudou no seu dia a dia e quiser contribuir com o desenvolvimento contínuo (Linux e macOS), você pode enviar uma doação opcional via **Pix (chave aleatória)**:
+- **Apoio opcional:** se o **SNXLinux** ajudou no seu dia a dia e quiser contribuir com o desenvolvimento contínuo (Linux e macOS), contribuições opcionais podem ser enviadas via **Pix (chave aleatória)**:
   - `7cbe5ca4-587c-495e-9121-99c8afa32e4a`
+
+---
 
 ## Aviso Legal e Licença
 
