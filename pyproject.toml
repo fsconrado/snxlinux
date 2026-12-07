@@ -4,15 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "snxlinux"
-version = "1.4.0"
+version = "1.4.1"
 description = "Gerenciador gráfico nativo para Linux da VPN Check Point utilizando snx-rs e snxctl"
 readme = "README.md"
+license = "MIT"
+authors = [{ name = "Fabiano Santos Conrado" }]
 requires-python = ">=3.11"
 dependencies = [
     "PySide6>=6.7.0",
     "keyring>=25.0.0",
     "psutil>=5.9.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/fsconrado/snxlinux"
+Repository = "https://github.com/fsconrado/snxlinux"
+Issues = "https://github.com/fsconrado/snxlinux/issues"
 
 [project.optional-dependencies]
 dev = [
