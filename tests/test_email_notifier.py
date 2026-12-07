@@ -233,4 +233,5 @@ def test_settings_dialog_email_fields() -> None:
     about_text = " ".join(lbl.text() for lbl in about_dlg.findChildren(type(about_dlg.donation_label)))
     assert "Fabiano Santos Conrado" in about_text
     assert "github.com/fsconrado/snxlinux" in about_text
+    assert about_dlg.pix_key_edit.text() == "7cbe5ca4-587c-495e-9121-99c8afa32e4a"
     about_dlg.close()

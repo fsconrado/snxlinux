@@ -7,8 +7,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QGuiApplication, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -34,6 +34,8 @@ from snxlinux.core.models import (
     UITheme,
     _parse_enum,
 )
+
+PIX_DONATION_KEY = "7cbe5ca4-587c-495e-9121-99c8afa32e4a"
 
 
 class SettingsDialog(QDialog):
@@ -334,23 +336,43 @@ class SettingsDialog(QDialog):
         support_card.setObjectName("AboutCard")
         support_layout = QVBoxLayout(support_card)
         support_layout.setContentsMargins(14, 12, 14, 12)
-        support_layout.setSpacing(4)
+        support_layout.setSpacing(8)
 
-        support_title = QLabel("Apoie o Projeto")
+        support_title = QLabel("Apoie o Projeto (Opcional)")
         support_title.setObjectName("SectionHeader")
         support_layout.addWidget(support_title)
 
         self.donation_label = QLabel(
-            "Espaço reservado para chave Pix / doações — contribuições ajudam a manter "
-            "o desenvolvimento contínuo para Linux e macOS."
+            "Se o SNXLinux ajudou você no dia a dia e quiser apoiar o desenvolvimento "
+            "contínuo para Linux e macOS, qualquer contribuição via Pix é bem-vinda:"
         )
         self.donation_label.setWordWrap(True)
         self.donation_label.setObjectName("MutedText")
         support_layout.addWidget(self.donation_label)
 
+        pix_row = QHBoxLayout()
+        pix_row.setSpacing(8)
+        self.pix_key_edit = QLineEdit(PIX_DONATION_KEY)
+        self.pix_key_edit.setReadOnly(True)
+        self.pix_key_edit.setToolTip("Chave Pix aleatória (EVP) para apoio opcional")
+        pix_row.addWidget(self.pix_key_edit, 1)
+
+        self._copy_pix_btn = QPushButton("Copiar Chave Pix")
+        self._copy_pix_btn.setObjectName("PrimaryButton")
+        self._copy_pix_btn.clicked.connect(self._copy_pix_key)
+        pix_row.addWidget(self._copy_pix_btn)
+        support_layout.addLayout(pix_row)
+
         layout.addWidget(support_card)
         layout.addStretch(1)
         return tab
+
+    def _copy_pix_key(self) -> None:
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(PIX_DONATION_KEY)
+        self._copy_pix_btn.setText("Copiada!")
+        QTimer.singleShot(2000, lambda: self._copy_pix_btn.setText("Copiar Chave Pix"))
 
     def result_settings(self) -> AppSettings:
         custom_path = self._snxctl_edit.text().strip() or None

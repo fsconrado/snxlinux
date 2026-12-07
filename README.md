@@ -111,7 +111,13 @@ QT_QPA_PLATFORM=offscreen .venv/bin/pytest -v
 
 ---
 
+## Autor, Créditos e Apoio
+
+- **Autor:** **Fabiano Santos Conrado** ([github.com/fsconrado](https://github.com/fsconrado))
+- **Apoio opcional:** se o **SNXLinux** ajudou no seu dia a dia e quiser contribuir com o desenvolvimento contínuo (Linux e macOS), você pode enviar uma doação opcional via **Pix (chave aleatória)**:
+  - `7cbe5ca4-587c-495e-9121-99c8afa32e4a`
+
 ## Aviso Legal e Licença
 
-- **Licença:** distribuído sob a [Licença MIT](LICENSE).
+- **Licença:** distribuído sob a [Licença MIT](LICENSE) (`Copyright (c) 2026 Fabiano Santos Conrado`).
 - **Isenção de responsabilidade:** o **SNXLinux** é um projeto independente e open-source, sem afiliação, patrocínio ou endosso da **Check Point Software Technologies** ou dos mantenedores do **`snx-rs`**. O uso é de inteira responsabilidade do usuário.
