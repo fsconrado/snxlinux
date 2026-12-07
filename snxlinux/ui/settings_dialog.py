@@ -100,8 +100,8 @@ class SettingsDialog(QDialog):
 
         self._layout_combo = QComboBox()
         self._layout_combo.addItem(
-            "Cartões OpenVPN — Prático (Alt. A)",
-            UILayoutMode.OPENVPN_CARDS.value,
+            "Cartões de Perfil — Prático (Alt. A)",
+            UILayoutMode.CARDS.value,
         )
         self._layout_combo.addItem(
             "Botão Central — Simples / Zen (Alt. B)",
@@ -309,6 +309,14 @@ class SettingsDialog(QDialog):
         author_lbl.setObjectName("AboutBody")
         card_layout.addWidget(author_lbl)
 
+        legal_lbl = QLabel(
+            "Projeto independente e open-source (Licença MIT), sem afiliação com a "
+            "Check Point Software Technologies."
+        )
+        legal_lbl.setWordWrap(True)
+        legal_lbl.setObjectName("MutedText")
+        card_layout.addWidget(legal_lbl)
+
         link_color = "#0284C7" if self._settings.ui_theme == UITheme.LIGHT else "#38BDF8"
         links_lbl = QLabel(
             f'<b>GitHub:</b> <a href="https://github.com/fsconrado/snxlinux" '
@@ -350,7 +358,7 @@ class SettingsDialog(QDialog):
         ui_layout = _parse_enum(
             UILayoutMode,
             self._layout_combo.currentData(),
-            UILayoutMode.OPENVPN_CARDS,
+            UILayoutMode.CARDS,
         )
         ui_theme = _parse_enum(
             UITheme,

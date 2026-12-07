@@ -1,4 +1,4 @@
-"""Alternativas de interface minimalista inspiradas no OpenVPN (A, B e C)."""
+"""Alternativas de interface minimalista do SNXLinux (Cartões, Hero Ring e Barra Compacta)."""
 
 from __future__ import annotations
 
@@ -158,7 +158,7 @@ class StatusShieldBadge(QLabel):
 
 
 class ToggleSwitch(QAbstractButton):
-    """Switch estilo pílula do OpenVPN desenhado com QPainter (off / busy / on)."""
+    """Switch estilo pílula desenhado com QPainter (off / busy / on)."""
 
     def __init__(
         self,
@@ -522,8 +522,8 @@ class ProfileToggleCard(QFrame):
         menu.exec(event.globalPos())
 
 
-class OpenVPNCardsView(QWidget):
-    """Alternativa A — OpenVPN Connect Clássico (Cartões + Switch Pill individual)."""
+class ProfileCardsView(QWidget):
+    """Alternativa A — Cartões Minimalistas com Switch individual."""
 
     def __init__(
         self,

@@ -284,13 +284,13 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
     win = MainWindow(store=store, bridge=bridge, loop_runner=runner)
 
     try:
-        # Padrão: Alternativa A (OpenVPN Clássico) + Tema Escuro
-        assert win.current_ui_layout == UILayoutMode.OPENVPN_CARDS
-        assert win._root_stack.currentWidget() is win._openvpn_view
+        # Padrão: Alternativa A (Cartões de Perfil) + Tema Escuro
+        assert win.current_ui_layout == UILayoutMode.CARDS
+        assert win._root_stack.currentWidget() is win._cards_view
         assert app.styleSheet() == DARK_STYLESHEET
 
         # Conecta Perfil 1 clicando no switch do card na Alternativa A
-        card1 = win._openvpn_view.card_for_profile(p1.id)
+        card1 = win._cards_view.card_for_profile(p1.id)
         assert card1 is not None
         assert card1.toggle_switch.visual_state == "off"
         card1.toggle_switch.click()
@@ -312,7 +312,7 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
         assert win._editor.name_edit.text() == "Corporativa"
         win._subview_back_btn.click()
         app.processEvents()
-        assert win._root_stack.currentWidget() is win._openvpn_view
+        assert win._root_stack.currentWidget() is win._cards_view
 
         # Troca dinâmica de tema Escuro -> Claro
         store.set_ui_theme(UITheme.LIGHT)
@@ -441,7 +441,7 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
 
         # Valida botão Visual ▾ em todas as interfaces + menu direto na janela
         for btn in (
-            win._openvpn_view.visual_btn,
+            win._cards_view.visual_btn,
             win._hero_view.visual_btn,
             win._compact_tabs_view.visual_btn,
             win._compact_visual_btn,

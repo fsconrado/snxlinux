@@ -142,10 +142,10 @@ def test_settings_repository_roundtrip(tmp_path: Path) -> None:
     default_cfg = repo.load()
     assert default_cfg.monitor_interval_seconds == 5
     assert default_cfg.mock_mode is False
-    assert default_cfg.ui_layout == UILayoutMode.OPENVPN_CARDS
+    assert default_cfg.ui_layout == UILayoutMode.CARDS
     assert default_cfg.ui_theme == UITheme.DARK
 
-    # Retrocompatibilidade com JSON legado sem campos novos ou valores inválidos
+    # Retrocompatibilidade com JSON legado (sem campos novos, valores inválidos e alias antigo)
     settings_path.write_text(
         json.dumps(
             {
@@ -158,8 +158,14 @@ def test_settings_repository_roundtrip(tmp_path: Path) -> None:
     )
     legacy_loaded = repo.load()
     assert legacy_loaded.monitor_interval_seconds == 3
-    assert legacy_loaded.ui_layout == UILayoutMode.OPENVPN_CARDS
+    assert legacy_loaded.ui_layout == UILayoutMode.CARDS
     assert legacy_loaded.ui_theme == UITheme.DARK
+
+    settings_path.write_text(
+        json.dumps({"ui_layout": "openvpn_cards"}),
+        encoding="utf-8",
+    )
+    assert repo.load().ui_layout == UILayoutMode.CARDS
 
     for mode in UILayoutMode:
         for theme in UITheme:

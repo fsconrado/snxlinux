@@ -49,7 +49,7 @@ from snxlinux.ui.minimal_views import (
     ClampedContentWidget,
     CompactTabsView,
     HeroRingView,
-    OpenVPNCardsView,
+    ProfileCardsView,
 )
 from snxlinux.ui.profile_editor import ProfileEditorWidget
 from snxlinux.ui.settings_dialog import SettingsDialog
@@ -183,7 +183,7 @@ class MainWindow(QMainWindow):
         self._log_panel = LogPanelWidget(on_clear_requested=self._store.clear_logs)
 
         self._classic_page = self._build_classic_page()
-        self._openvpn_view = OpenVPNCardsView(
+        self._cards_view = ProfileCardsView(
             on_select_profile=self._select_profile_by_id,
             on_toggle_profile=self._handle_card_toggle,
             on_edit_profile=lambda pid: self._open_subview("editor", pid),
@@ -221,7 +221,7 @@ class MainWindow(QMainWindow):
         self._subview_page = self._build_subview_page()
 
         self._root_stack.addWidget(self._classic_page)
-        self._root_stack.addWidget(self._openvpn_view)
+        self._root_stack.addWidget(self._cards_view)
         self._root_stack.addWidget(self._hero_view)
         self._root_stack.addWidget(self._compact_tabs_view)
         self._root_stack.addWidget(self._subview_page)
@@ -472,7 +472,7 @@ class MainWindow(QMainWindow):
             if isinstance(app, QApplication):
                 app.setStyleSheet(stylesheet_for_theme(theme))
             is_dark = theme != UITheme.LIGHT
-            self._openvpn_view.set_dark_mode(is_dark)
+            self._cards_view.set_dark_mode(is_dark)
             self._hero_view.set_dark_mode(is_dark)
             self._compact_tabs_view.set_dark_mode(is_dark)
 
@@ -487,9 +487,9 @@ class MainWindow(QMainWindow):
         if layout == UILayoutMode.CLASSIC:
             self._mount_shared_panels("classic")
             self._root_stack.setCurrentWidget(self._classic_page)
-        elif layout == UILayoutMode.OPENVPN_CARDS:
+        elif layout == UILayoutMode.CARDS:
             self._mount_shared_panels("classic")
-            self._root_stack.setCurrentWidget(self._openvpn_view)
+            self._root_stack.setCurrentWidget(self._cards_view)
         elif layout == UILayoutMode.HERO_RING:
             self._mount_shared_panels("classic")
             self._root_stack.setCurrentWidget(self._hero_view)
@@ -566,7 +566,7 @@ class MainWindow(QMainWindow):
             self._root_stack.setCurrentWidget(self._classic_page)
         else:
             self._mount_shared_panels("classic")
-            self._root_stack.setCurrentWidget(self._openvpn_view)
+            self._root_stack.setCurrentWidget(self._cards_view)
         self._apply_window_geometry()
 
     def _on_compact_drawer_toggled(self, expanded: bool) -> None:
@@ -586,7 +586,7 @@ class MainWindow(QMainWindow):
         layout_group = QActionGroup(menu)
         layout_group.setExclusive(True)
         for mode, label in (
-            (UILayoutMode.OPENVPN_CARDS, "Cartões OpenVPN — Prático (Alt. A)"),
+            (UILayoutMode.CARDS, "Cartões de Perfil — Prático (Alt. A)"),
             (UILayoutMode.HERO_RING, "Botão Central — Simples / Zen (Alt. B)"),
             (UILayoutMode.COMPACT_BAR, "Barra Ultra-Compacta + Abas (Alt. C)"),
             (UILayoutMode.CLASSIC, "Completa — Sidebar, Editor e Logs (Avançado)"),
@@ -644,7 +644,7 @@ class MainWindow(QMainWindow):
             return
 
         layout = self._current_layout
-        if layout == UILayoutMode.OPENVPN_CARDS:
+        if layout == UILayoutMode.CARDS:
             self.setMinimumSize(390, 440)
             self._resize_if_not_maximized(430, 540 + extra_h)
         elif layout == UILayoutMode.HERO_RING:
@@ -993,7 +993,7 @@ class MainWindow(QMainWindow):
         state = self._store.state
 
         self._status_card.update_view(state, selected)
-        self._openvpn_view.update_view(
+        self._cards_view.update_view(
             profiles=profiles,
             selected_id=selected_id,
             active_id=active_id,

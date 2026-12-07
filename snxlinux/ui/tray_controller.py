@@ -135,7 +135,7 @@ class TrayController(QObject):
         layout_group = QActionGroup(self._interface_menu)
         layout_group.setExclusive(True)
         for mode, label in (
-            (UILayoutMode.OPENVPN_CARDS, "Cartões OpenVPN — Prático (Alt. A)"),
+            (UILayoutMode.CARDS, "Cartões de Perfil — Prático (Alt. A)"),
             (UILayoutMode.HERO_RING, "Botão Central — Simples / Zen (Alt. B)"),
             (UILayoutMode.COMPACT_BAR, "Barra Ultra-Compacta + Abas (Alt. C)"),
             (UILayoutMode.CLASSIC, "Completa — Sidebar, Editor e Logs (Avançado)"),

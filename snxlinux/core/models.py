@@ -69,10 +69,18 @@ class ConnectionStatus(str, Enum):
 class UILayoutMode(str, Enum):
     """Modos de interface disponíveis para a janela principal."""
 
-    OPENVPN_CARDS = "openvpn_cards"
+    CARDS = "cards"
     HERO_RING = "hero_ring"
     COMPACT_BAR = "compact_bar"
     CLASSIC = "classic"
+
+
+def _parse_ui_layout(value: Any) -> UILayoutMode:
+    if isinstance(value, UILayoutMode):
+        return value
+    if str(value) == "openvpn_cards":
+        return UILayoutMode.CARDS
+    return _parse_enum(UILayoutMode, value, UILayoutMode.CARDS)
 
 
 class UITheme(str, Enum):
@@ -436,7 +444,7 @@ class AppSettings:
     desktop_notifications: bool = True
     autostart: bool = False
     compact_mode: bool = True
-    ui_layout: UILayoutMode = UILayoutMode.OPENVPN_CARDS
+    ui_layout: UILayoutMode = UILayoutMode.CARDS
     ui_theme: UITheme = UITheme.DARK
     email_notify_on_ip: bool = False
     email_recipient: str = ""
@@ -446,11 +454,7 @@ class AppSettings:
     smtp_username: str = ""
 
     def __post_init__(self) -> None:
-        self.ui_layout = _parse_enum(
-            UILayoutMode,
-            self.ui_layout,
-            UILayoutMode.OPENVPN_CARDS,
-        )
+        self.ui_layout = _parse_ui_layout(self.ui_layout)
         self.ui_theme = _parse_enum(UITheme, self.ui_theme, UITheme.DARK)
 
     def to_dict(self) -> dict[str, Any]:
@@ -495,11 +499,7 @@ class AppSettings:
             desktop_notifications=bool(data.get("desktop_notifications", True)),
             autostart=bool(data.get("autostart", False)),
             compact_mode=bool(data.get("compact_mode", True)),
-            ui_layout=_parse_enum(
-                UILayoutMode,
-                data.get("ui_layout"),
-                UILayoutMode.OPENVPN_CARDS,
-            ),
+            ui_layout=_parse_ui_layout(data.get("ui_layout")),
             ui_theme=_parse_enum(UITheme, data.get("ui_theme"), UITheme.DARK),
             email_notify_on_ip=bool(data.get("email_notify_on_ip", False)),
             email_recipient=str(data.get("email_recipient") or ""),
