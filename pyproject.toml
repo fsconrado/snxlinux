@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "snxlinux"
-version = "1.3.0"
+version = "1.4.0"
 description = "Gerenciador gráfico nativo para Linux da VPN Check Point utilizando snx-rs e snxctl"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,6 +25,9 @@ snxlinux = "snxlinux.app:main"
 
 [tool.setuptools.packages.find]
 include = ["snxlinux*"]
+
+[tool.setuptools.package-data]
+snxlinux = ["ui/assets/*.svg"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

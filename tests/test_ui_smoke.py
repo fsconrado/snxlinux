@@ -9,7 +9,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from snxlinux.core.backend import MockVPNBackend
 from snxlinux.core.config_generator import SnxConfigGenerator
@@ -17,18 +17,26 @@ from snxlinux.core.credential_store import InMemoryCredentialStore
 from snxlinux.core.log_sanitizer import LogSanitizer
 from snxlinux.core.models import (
     ActiveSessionInfo,
+    AppSettings,
     AuthMethod,
     ConnectionState,
     ConnectionStatus,
     IKEVersion,
     IPsecTransportType,
     TransportMode,
+    UILayoutMode,
+    UITheme,
     VPNAppError,
 )
 from snxlinux.core.profile_repository import ProfileRepository, SettingsRepository
 from snxlinux.core.vpn_store import VPNStore
 from snxlinux.ui.async_bridge import AsyncLoopRunner, QtStoreBridge
 from snxlinux.ui.main_window import MainWindow
+from snxlinux.ui.minimal_views import ClampedContentWidget
+from snxlinux.ui.settings_dialog import SettingsDialog
+from snxlinux.ui.single_instance import SingleInstanceGuard
+from snxlinux.ui.theme import DARK_STYLESHEET, LIGHT_STYLESHEET, _ASSETS_DIR
+from snxlinux.ui.tray_controller import TrayController
 from snxlinux.ui.tray_icons import (
     TrayIconVisual,
     icon_for_state,
@@ -235,3 +243,278 @@ def test_profile_switching_sync_and_autosave(tmp_path: Path) -> None:
         bridge.detach()
         win.close()
         runner.shutdown()
+
+
+def _wait_until(app: QApplication, predicate, timeout: float = 3.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        app.processEvents()
+        if predicate():
+            return
+        time.sleep(0.01)
+    assert predicate()
+
+
+def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
+    app = _ensure_qapp()
+
+    sanitizer = LogSanitizer()
+    backend = MockVPNBackend(log_sanitizer=sanitizer, connect_delay=0.01)
+    store = VPNStore(
+        profile_repo=ProfileRepository(tmp_path / "profiles.json"),
+        settings_repo=SettingsRepository(tmp_path / "settings.json"),
+        credential_store=InMemoryCredentialStore(),
+        log_sanitizer=sanitizer,
+        backend=backend,
+        config_generator=SnxConfigGenerator(tmp_path / "snx-rs"),
+        autostart_dir=tmp_path / "autostart",
+    )
+
+    p1 = store.create_profile("Corporativa", "vpn-corp.exemplo.local")
+    p1.username = "alice"
+    store.update_profile(p1, password="secretA")
+
+    p2 = store.create_profile("Filial SSL", "ssl.exemplo.local")
+    p2.username = "bob"
+    p2.transport = TransportMode.SSL
+    store.update_profile(p2, password="secretB")
+
+    runner = AsyncLoopRunner()
+    bridge = QtStoreBridge(store)
+    win = MainWindow(store=store, bridge=bridge, loop_runner=runner)
+
+    try:
+        # Padrão: Alternativa A (Cartões de Perfil) + Tema Escuro
+        assert win.current_ui_layout == UILayoutMode.CARDS
+        assert win._root_stack.currentWidget() is win._cards_view
+        assert app.styleSheet() == DARK_STYLESHEET
+
+        # Conecta Perfil 1 clicando no switch do card na Alternativa A
+        card1 = win._cards_view.card_for_profile(p1.id)
+        assert card1 is not None
+        assert card1.toggle_switch.visual_state == "off"
+        card1.toggle_switch.click()
+
+        _wait_until(
+            app,
+            lambda: (
+                store.state.status == ConnectionStatus.CONNECTED
+                and card1.toggle_switch.visual_state == "on"
+            ),
+        )
+        assert card1.stats_widget.isHidden() is False
+        assert card1.ip_label.text() == "10.240.12.42"
+
+        # Abre editor via subview na Alternativa A e volta com safety cleanup
+        card1.edit_btn.click()
+        app.processEvents()
+        assert win._root_stack.currentWidget() is win._subview_page
+        assert win._editor.name_edit.text() == "Corporativa"
+        win._subview_back_btn.click()
+        app.processEvents()
+        assert win._root_stack.currentWidget() is win._cards_view
+
+        # Troca dinâmica de tema Escuro -> Claro
+        store.set_ui_theme(UITheme.LIGHT)
+        _wait_until(app, lambda: app.styleSheet() == LIGHT_STYLESHEET)
+
+        # Desconecta via switch do card
+        card1.toggle_switch.click()
+        _wait_until(
+            app,
+            lambda: (
+                store.state.status == ConnectionStatus.DISCONNECTED
+                and card1.toggle_switch.visual_state == "off"
+            ),
+        )
+
+        # Troca dinâmica para Alternativa B (Hero Power Ring)
+        store.set_ui_layout(UILayoutMode.HERO_RING)
+        _wait_until(app, lambda: win._root_stack.currentWidget() is win._hero_view)
+        win._hero_view.profile_combo.setCurrentIndex(1)
+        app.processEvents()
+        assert store.selected_profile_id == p2.id
+        assert win._hero_view.gateway_label.text() == "ssl.exemplo.local"
+
+        win._hero_view.power_btn.click()
+        _wait_until(
+            app,
+            lambda: (
+                store.state.status == ConnectionStatus.CONNECTED
+                and win._hero_view.power_btn.visual_state == "connected"
+            ),
+        )
+        assert win._hero_view.ip_label.text() == "10.240.12.42"
+
+        win._hero_view.power_btn.click()
+        _wait_until(
+            app,
+            lambda: (
+                store.state.status == ConnectionStatus.DISCONNECTED
+                and win._hero_view.power_btn.visual_state == "disconnected"
+            ),
+        )
+
+        # Troca dinâmica para Alternativa C (Barra Ultra-Compacta + Abas)
+        store.set_ui_layout(UILayoutMode.COMPACT_BAR)
+        _wait_until(app, lambda: win._root_stack.currentWidget() is win._compact_tabs_view)
+        assert win._compact_tabs_view.is_drawer_expanded is False
+
+        win._compact_tabs_view.set_drawer_expanded(True, 0)
+        app.processEvents()
+        assert win._compact_tabs_view.is_drawer_expanded is True
+        assert win._compact_tabs_view.drawer_tabs.currentIndex() == 0
+        assert win._compact_tabs_view.editor_slot_layout.indexOf(win._editor_scroll) != -1
+
+        win._compact_tabs_view.set_drawer_expanded(True, 1)
+        app.processEvents()
+        assert win._compact_tabs_view.drawer_tabs.currentIndex() == 1
+        assert win._compact_tabs_view.logs_slot_layout.indexOf(win._log_panel) != -1
+
+        win._compact_tabs_view.toggle_switch.click()
+        _wait_until(
+            app,
+            lambda: (
+                store.state.status == ConnectionStatus.CONNECTED
+                and win._compact_tabs_view.toggle_switch.visual_state == "on"
+            ),
+        )
+        win._compact_tabs_view.toggle_switch.click()
+        _wait_until(
+            app,
+            lambda: (
+                store.state.status == ConnectionStatus.DISCONNECTED
+                and win._compact_tabs_view.toggle_switch.visual_state == "off"
+            ),
+        )
+
+        # Volta para o Clássico Completo e restaura tema Escuro
+        store.set_ui_layout(UILayoutMode.CLASSIC)
+        store.set_ui_theme(UITheme.DARK)
+        _wait_until(
+            app,
+            lambda: (
+                win._root_stack.currentWidget() is win._classic_page
+                and app.styleSheet() == DARK_STYLESHEET
+            ),
+        )
+
+        # Valida SettingsDialog retornando Enums reais para layout e tema (PySide6 6.12)
+        dlg = SettingsDialog(
+            settings=store.settings,
+            on_test_snxctl=lambda _p, _cb: None,
+        )
+        dlg._layout_combo.setCurrentIndex(
+            dlg._layout_combo.findData(UILayoutMode.HERO_RING.value)
+        )
+        dlg._theme_combo.setCurrentIndex(
+            dlg._theme_combo.findData(UITheme.LIGHT.value)
+        )
+        parsed = dlg.result_settings()
+        assert isinstance(parsed.ui_layout, UILayoutMode)
+        assert isinstance(parsed.ui_theme, UITheme)
+        assert parsed.ui_layout == UILayoutMode.HERO_RING
+        assert parsed.ui_theme == UITheme.LIGHT
+        dlg.close()
+
+        # Valida submenu Interface no TrayController
+        picked_layouts: list[UILayoutMode] = []
+        picked_themes: list[UITheme] = []
+        tray = TrayController(
+            on_toggle_window=lambda: None,
+            on_open_window=lambda: None,
+            on_open_logs=lambda: None,
+            on_open_settings=lambda: None,
+            on_connect_profile=lambda _pid: None,
+            on_disconnect=lambda: None,
+            on_quit=lambda: None,
+            on_select_layout=picked_layouts.append,
+            on_select_theme=picked_themes.append,
+        )
+        tray.update_ui_preferences(UILayoutMode.COMPACT_BAR, UITheme.LIGHT)
+        assert tray._layout_actions[UILayoutMode.COMPACT_BAR].isChecked() is True
+        assert tray._theme_actions[UITheme.LIGHT].isChecked() is True
+        tray._layout_actions[UILayoutMode.HERO_RING].trigger()
+        tray._theme_actions[UITheme.DARK].trigger()
+        assert picked_layouts == [UILayoutMode.HERO_RING]
+        assert picked_themes == [UITheme.DARK]
+
+        # Valida botão Visual ▾ em todas as interfaces + menu direto na janela
+        for btn in (
+            win._cards_view.visual_btn,
+            win._hero_view.visual_btn,
+            win._compact_tabs_view.visual_btn,
+            win._compact_visual_btn,
+            win._expanded_visual_btn,
+        ):
+            assert btn.text() == "Visual ▾"
+        app_menu = win._build_appearance_menu()
+        menu_actions = {act.text(): act for act in app_menu.actions() if act.isCheckable()}
+        assert "Claro / Nativo" in menu_actions
+        menu_actions["Claro / Nativo"].trigger()
+        _wait_until(app, lambda: app.styleSheet() == LIGHT_STYLESHEET)
+        app_menu2 = win._build_appearance_menu()
+        menu_actions2 = {act.text(): act for act in app_menu2.actions() if act.isCheckable()}
+        menu_actions2["Escuro Minimalista"].trigger()
+        _wait_until(app, lambda: app.styleSheet() == DARK_STYLESHEET)
+
+        # Valida UX em 3 níveis no editor (Camada 1 visível, 2 e 3 recolhidas por padrão)
+        assert win._editor.name_edit.isHidden() is False
+        assert win._editor.server_edit.isHidden() is False
+        assert win._editor.port_spin.isHidden() is False
+        assert win._editor._connection_box.isHidden() is True
+        assert win._editor._advanced_box.isHidden() is True
+        win._editor._connection_toggle.click()
+        assert win._editor._connection_box.isHidden() is False
+        win._editor._advanced_toggle.click()
+        assert win._editor._advanced_box.isHidden() is False
+
+        # Valida SVGs de SpinBox/CheckBox no Light e Dark themes
+        for qss in (LIGHT_STYLESHEET, DARK_STYLESHEET):
+            assert "QSpinBox::up-arrow" in qss
+            assert "QSpinBox::down-arrow" in qss
+        for svg_name in (
+            "chevron_up_dark.svg",
+            "chevron_down_dark.svg",
+            "chevron_up_light.svg",
+            "chevron_down_light.svg",
+            "check_white.svg",
+        ):
+            assert (_ASSETS_DIR / svg_name).is_file()
+
+        # Valida centralização responsiva ao maximizar (ClampedContentWidget)
+        dummy_inner = QLabel("Teste")
+        clamped = ClampedContentWidget(dummy_inner, max_width=600)
+        clamped.resize(400, 120)
+        clamped.show()
+        app.processEvents()
+        assert clamped.side_margin == 0
+        clamped.resize(1600, 900)
+        app.processEvents()
+        assert clamped.side_margin == 500
+        clamped.close()
+    finally:
+        win.allow_quit()
+        bridge.detach()
+        win.close()
+        runner.shutdown()
+
+
+def test_single_instance_guard_blocks_second_and_activates_first() -> None:
+    app = _ensure_qapp()
+    uid = __import__("uuid").uuid4().hex[:8]
+    server_name = f"snxlinux-test-{uid}"
+    activated: list[bool] = []
+
+    guard1 = SingleInstanceGuard(
+        server_name=server_name,
+        on_activate=lambda: activated.append(True),
+    )
+    guard2 = SingleInstanceGuard(server_name=server_name)
+    try:
+        assert guard1.acquire() is True
+        assert guard2.acquire() is False
+        _wait_until(app, lambda: activated == [True], timeout=2.0)
+    finally:
+        guard2.release()
+        guard1.release()

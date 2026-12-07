@@ -15,9 +15,21 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 1
 fi
 
-if [ ! -d "${VENV_DIR}" ]; then
+if ! python3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)"; then
+    echo "Erro: Python 3.11+ é obrigatório (encontrado: $(python3 --version))." >&2
+    exit 1
+fi
+
+if [ ! -d "${VENV_DIR}" ] || [ ! -x "${VENV_DIR}/bin/pip" ]; then
     echo "==> Criando ambiente virtual em ${VENV_DIR}..."
-    python3 -m venv "${VENV_DIR}"
+    rm -rf "${VENV_DIR}"
+    if ! python3 -m venv "${VENV_DIR}"; then
+        rm -rf "${VENV_DIR}"
+        echo "" >&2
+        echo "Erro ao criar o ambiente virtual Python (módulo venv/ensurepip ausente)." >&2
+        echo "No Ubuntu/Debian, instale com: sudo apt update && sudo apt install -y python3-venv" >&2
+        exit 1
+    fi
 fi
 
 echo "==> Instalando dependências Python..."
@@ -43,8 +55,8 @@ cat > "${APPS_DIR}/snxlinux.desktop" <<EOF
 Type=Application
 Version=1.0
 Name=SNXLinux
-GenericName=Check Point VPN Client
-Comment=Gerenciador gráfico de VPN Check Point usando snx-rs
+GenericName=VPN Client
+Comment=Gerenciador gráfico de VPN compatível com snx-rs
 Exec=${BIN_DIR}/snxlinux
 Icon=snxlinux
 Terminal=false

@@ -26,6 +26,8 @@ from snxlinux.core.models import (
     LogEntry,
     LogLevel,
     SystemDiagnostics,
+    UILayoutMode,
+    UITheme,
     VPNAppError,
     VPNProfile,
 )
@@ -149,6 +151,15 @@ class VPNStore:
         if self._custom_backend is not None:
             return self._custom_backend
         return self._mock_backend if self.effective_mock_mode else self._real_backend
+
+    @property
+    def active_profile_id(self) -> Optional[UUID]:
+        """ID do perfil atualmente conectado ou em transição, se houver."""
+        if self.state.session is not None and self.state.is_active_tunnel:
+            return self.state.session.profile_id
+        if self.state.is_busy:
+            return self._active_profile_id
+        return None
 
     def add_listener(self, callback: Callable[[str, Any], None]) -> None:
         if callback not in self._listeners:
@@ -352,6 +363,24 @@ class VPNStore:
         if self.settings.compact_mode == enabled:
             return
         self.settings.compact_mode = enabled
+        self.settings_repo.save(self.settings)
+        self._emit("settings_changed", self.settings)
+
+    def set_ui_layout(self, layout: UILayoutMode) -> None:
+        """Atualiza e persiste o estilo de interface selecionado."""
+        target = layout if isinstance(layout, UILayoutMode) else UILayoutMode(str(layout))
+        if self.settings.ui_layout == target:
+            return
+        self.settings.ui_layout = target
+        self.settings_repo.save(self.settings)
+        self._emit("settings_changed", self.settings)
+
+    def set_ui_theme(self, theme: UITheme) -> None:
+        """Atualiza e persiste o tema visual selecionado."""
+        target = theme if isinstance(theme, UITheme) else UITheme(str(theme))
+        if self.settings.ui_theme == target:
+            return
+        self.settings.ui_theme = target
         self.settings_repo.save(self.settings)
         self._emit("settings_changed", self.settings)
 
