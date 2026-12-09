@@ -12,8 +12,8 @@
   <a href="https://github.com/fsconrado/snxlinux/actions/workflows/tests.yml">
     <img src="https://github.com/fsconrado/snxlinux/actions/workflows/tests.yml/badge.svg" alt="Tests" />
   </a>
-  <a href="https://github.com/fsconrado/snxlinux/releases/tag/v1.4.3">
-    <img src="https://img.shields.io/badge/vers%C3%A3o-v1.4.3-0284C7" alt="Versão v1.4.3" />
+  <a href="https://github.com/fsconrado/snxlinux/releases/tag/v1.4.4">
+    <img src="https://img.shields.io/badge/vers%C3%A3o-v1.4.4-0284C7" alt="Versão v1.4.4" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-16A34A" alt="Licença MIT" />
@@ -43,24 +43,24 @@ Pensado para atender desde usuários iniciantes (preencher servidor, usuário, s
 
 ## Galeria de Interfaces
 
-Alterne **ao vivo** pelo botão **`Visual ▾`** na própria janela entre **4 layouts** e **2 temas** (Escuro Minimalista e Claro / Nativo):
+Alterne **ao vivo** pelo botão **`Visual ▾`** na própria janela entre **4 layouts** e **2 temas** (**Preto Minimalista** padrão e **Claro / Nativo**):
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <strong>Cartões de Perfil — Prático (Alt. A)</strong><br />
-      <sub>Switch individual com telemetria inline no card ativo</sub><br /><br />
-      <img src="docs/screenshots/layout_cards_dark.png" alt="SNXLinux Modo Cartões (Tema Escuro)" width="320" />
+      <strong>Botão Central — Simples / Zen (Padrão)</strong><br />
+      <sub>Tema Preto Minimalista com foco absoluto no anel central e cadeado de status</sub><br /><br />
+      <img src="docs/screenshots/layout_hero_dark.png" alt="SNXLinux Botão Central (Tema Preto Minimalista)" width="310" />
     </td>
     <td align="center" width="50%">
-      <strong>Botão Central — Zen (Alt. B)</strong><br />
-      <sub>Tema Claro / Nativo com foco absoluto no anel de conexão</sub><br /><br />
-      <img src="docs/screenshots/layout_hero_light.png" alt="SNXLinux Botão Central (Tema Claro)" width="310" />
+      <strong>Cartões de Perfil — Prático</strong><br />
+      <sub>Tema Claro / Nativo com switch individual e telemetria inline</sub><br /><br />
+      <img src="docs/screenshots/layout_cards_light.png" alt="SNXLinux Modo Cartões (Tema Claro)" width="320" />
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <strong>Barra Ultra-Compacta + Abas (Alt. C)</strong><br />
+      <strong>Barra Ultra-Compacta + Abas</strong><br />
       <sub>Mínimo espaço na tela com gaveta retrátil (<code>Perfil</code> | <code>Logs</code>)</sub><br /><br />
       <img src="docs/screenshots/layout_compact_dark.png" alt="SNXLinux Barra Compacta" width="380" />
     </td>

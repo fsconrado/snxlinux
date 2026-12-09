@@ -205,7 +205,7 @@ class ToggleSwitch(QAbstractButton):
         elif self._visual_state == "busy":
             track_color = QColor("#F59E0B")
         else:
-            track_color = QColor("#475569") if self._is_dark else QColor("#CBD5E1")
+            track_color = QColor("#3F3F46") if self._is_dark else QColor("#CBD5E1")
 
         if not self.isEnabled():
             track_color.setAlpha(130)
@@ -296,7 +296,7 @@ class PowerRingButton(QAbstractButton):
             fg_color = QColor("#FBBF24") if self._is_dark else QColor("#D97706")
         else:
             accent = QColor("#EF4444")
-            fg_color = QColor("#F1F5F9") if self._is_dark else QColor("#0F172A")
+            fg_color = QColor("#FAFAFA") if self._is_dark else QColor("#0F172A")
 
         if not self.isEnabled():
             accent.setAlpha(120)
@@ -319,9 +319,9 @@ class PowerRingButton(QAbstractButton):
                 )
             )
 
-        bg_fill = QColor("#18202F") if self._is_dark else QColor("#FFFFFF")
+        bg_fill = QColor("#0A0A0C") if self._is_dark else QColor("#FFFFFF")
         if self.underMouse() and self.isEnabled():
-            bg_fill = QColor("#1E293B") if self._is_dark else QColor("#F8FAFC")
+            bg_fill = QColor("#161619") if self._is_dark else QColor("#F8FAFC")
 
         painter.setBrush(bg_fill)
         painter.setPen(QPen(accent, 4.0))
@@ -804,9 +804,8 @@ class HeroRingView(QWidget):
         h_layout.setContentsMargins(14, 10, 14, 10)
         h_layout.setSpacing(8)
 
-        self._dot = QLabel("●")
-        self._dot.setStyleSheet("color: #EF4444; font-size: 13px;")
-        h_layout.addWidget(self._dot)
+        self.shield_badge = StatusShieldBadge(24)
+        h_layout.addWidget(self.shield_badge)
 
         title = QLabel(APP_NAME)
         title.setObjectName("ProfileCardTitle")
@@ -961,33 +960,29 @@ class HeroRingView(QWidget):
         state: ConnectionState,
     ) -> None:
         self._state = state
+        self.shield_badge.set_connection_state(state)
         _rebuild_profile_combo(self.profile_combo, profiles, selected_id, active_id)
         _apply_alert_banner(self.alert_label, state)
 
         status = state.status
         if status == ConnectionStatus.CONNECTED:
-            self._dot.setStyleSheet("color: #22C55E; font-size: 13px;")
             self.power_btn.set_status("connected", "Desconectar")
             self.power_btn.setEnabled(True)
             self.status_label.setText("Conectado")
         elif status == ConnectionStatus.DEGRADED:
-            self._dot.setStyleSheet("color: #F59E0B; font-size: 13px;")
             self.power_btn.set_status("degraded", "Desconectar")
             self.power_btn.setEnabled(True)
             self.status_label.setText("Conectado (Degradado)")
         elif state.is_busy:
-            self._dot.setStyleSheet("color: #F59E0B; font-size: 13px;")
             btn_lbl = "Saindo..." if status == ConnectionStatus.DISCONNECTING else "Cancelar"
             self.power_btn.set_status("busy", btn_lbl)
             self.power_btn.setEnabled(status != ConnectionStatus.DISCONNECTING)
             self.status_label.setText(state.status_message)
         elif status == ConnectionStatus.ERROR:
-            self._dot.setStyleSheet("color: #EF4444; font-size: 13px;")
             self.power_btn.set_status("error", "Conectar")
             self.power_btn.setEnabled(selected_profile is not None)
             self.status_label.setText("Erro na Conexão")
         else:
-            self._dot.setStyleSheet("color: #EF4444; font-size: 13px;")
             self.power_btn.set_status("disconnected", "Conectar")
             self.power_btn.setEnabled(selected_profile is not None)
             self.status_label.setText("Desconectado")

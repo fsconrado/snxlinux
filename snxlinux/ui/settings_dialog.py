@@ -102,15 +102,15 @@ class SettingsDialog(QDialog):
 
         self._layout_combo = QComboBox()
         self._layout_combo.addItem(
-            "Cartões de Perfil — Prático (Alt. A)",
-            UILayoutMode.CARDS.value,
-        )
-        self._layout_combo.addItem(
-            "Botão Central — Simples / Zen (Alt. B)",
+            "Botão Central — Simples / Zen (Padrão)",
             UILayoutMode.HERO_RING.value,
         )
         self._layout_combo.addItem(
-            "Barra Ultra-Compacta + Abas (Alt. C)",
+            "Cartões de Perfil — Prático",
+            UILayoutMode.CARDS.value,
+        )
+        self._layout_combo.addItem(
+            "Barra Ultra-Compacta + Abas",
             UILayoutMode.COMPACT_BAR.value,
         )
         self._layout_combo.addItem(
@@ -129,7 +129,7 @@ class SettingsDialog(QDialog):
         form.addRow("", ui_hint)
 
         self._theme_combo = QComboBox()
-        self._theme_combo.addItem("Escuro Minimalista", UITheme.DARK.value)
+        self._theme_combo.addItem("Preto Minimalista (Padrão)", UITheme.DARK.value)
         self._theme_combo.addItem("Claro / Nativo", UITheme.LIGHT.value)
         theme_idx = self._theme_combo.findData(self._settings.ui_theme.value)
         self._theme_combo.setCurrentIndex(theme_idx if theme_idx >= 0 else 0)
@@ -380,7 +380,7 @@ class SettingsDialog(QDialog):
         ui_layout = _parse_enum(
             UILayoutMode,
             self._layout_combo.currentData(),
-            UILayoutMode.CARDS,
+            UILayoutMode.HERO_RING,
         )
         ui_theme = _parse_enum(
             UITheme,
@@ -442,7 +442,7 @@ class SettingsDialog(QDialog):
         self._test_btn.setEnabled(False)
         self._test_result_label.setVisible(True)
         self._test_result_label.setText("Testando binário e serviço snx-rs...")
-        self._test_result_label.setStyleSheet("color: #94A3B8;")
+        self._test_result_label.setStyleSheet("color: #A1A1AA;")
 
         custom_path = self._snxctl_edit.text().strip() or None
         self._on_test_snxctl(custom_path, self._apply_test_result)
@@ -481,7 +481,7 @@ class SettingsDialog(QDialog):
         self._test_email_btn.setEnabled(False)
         self._email_test_label.setVisible(True)
         self._email_test_label.setText("Enviando e-mail de teste...")
-        self._email_test_label.setStyleSheet("color: #64748B;")
+        self._email_test_label.setStyleSheet("color: #A1A1AA;")
 
         cfg = self.result_settings()
         pwd = self.smtp_password() or None

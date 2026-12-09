@@ -80,7 +80,7 @@ def _parse_ui_layout(value: Any) -> UILayoutMode:
         return value
     if str(value) == "openvpn_cards":
         return UILayoutMode.CARDS
-    return _parse_enum(UILayoutMode, value, UILayoutMode.CARDS)
+    return _parse_enum(UILayoutMode, value, UILayoutMode.HERO_RING)
 
 
 class UITheme(str, Enum):
@@ -444,7 +444,7 @@ class AppSettings:
     desktop_notifications: bool = True
     autostart: bool = False
     compact_mode: bool = True
-    ui_layout: UILayoutMode = UILayoutMode.CARDS
+    ui_layout: UILayoutMode = UILayoutMode.HERO_RING
     ui_theme: UITheme = UITheme.DARK
     email_notify_on_ip: bool = False
     email_recipient: str = ""

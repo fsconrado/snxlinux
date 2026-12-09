@@ -586,9 +586,9 @@ class MainWindow(QMainWindow):
         layout_group = QActionGroup(menu)
         layout_group.setExclusive(True)
         for mode, label in (
-            (UILayoutMode.CARDS, "Cartões de Perfil — Prático (Alt. A)"),
-            (UILayoutMode.HERO_RING, "Botão Central — Simples / Zen (Alt. B)"),
-            (UILayoutMode.COMPACT_BAR, "Barra Ultra-Compacta + Abas (Alt. C)"),
+            (UILayoutMode.HERO_RING, "Botão Central — Simples / Zen (Padrão)"),
+            (UILayoutMode.CARDS, "Cartões de Perfil — Prático"),
+            (UILayoutMode.COMPACT_BAR, "Barra Ultra-Compacta + Abas"),
             (UILayoutMode.CLASSIC, "Completa — Sidebar, Editor e Logs (Avançado)"),
         ):
             act = QAction(label, menu)
@@ -607,7 +607,7 @@ class MainWindow(QMainWindow):
         theme_group = QActionGroup(menu)
         theme_group.setExclusive(True)
         for th, label in (
-            (UITheme.DARK, "Escuro Minimalista"),
+            (UITheme.DARK, "Preto Minimalista"),
             (UITheme.LIGHT, "Claro / Nativo"),
         ):
             act = QAction(label, menu)

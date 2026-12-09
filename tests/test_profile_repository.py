@@ -142,7 +142,7 @@ def test_settings_repository_roundtrip(tmp_path: Path) -> None:
     default_cfg = repo.load()
     assert default_cfg.monitor_interval_seconds == 5
     assert default_cfg.mock_mode is False
-    assert default_cfg.ui_layout == UILayoutMode.CARDS
+    assert default_cfg.ui_layout == UILayoutMode.HERO_RING
     assert default_cfg.ui_theme == UITheme.DARK
 
     # Retrocompatibilidade com JSON legado (sem campos novos, valores inválidos e alias antigo)
@@ -158,7 +158,7 @@ def test_settings_repository_roundtrip(tmp_path: Path) -> None:
     )
     legacy_loaded = repo.load()
     assert legacy_loaded.monitor_interval_seconds == 3
-    assert legacy_loaded.ui_layout == UILayoutMode.CARDS
+    assert legacy_loaded.ui_layout == UILayoutMode.HERO_RING
     assert legacy_loaded.ui_theme == UITheme.DARK
 
     settings_path.write_text(

@@ -99,8 +99,8 @@ def test_tray_icons_colors_and_symbols() -> None:
     raw_images = {bytes(img.constBits()) for img in rendered_64.values()}
     assert len(raw_images) == 4
 
-    closed_leg = rendered_64[TrayIconVisual.CONNECTED_GREEN_CHECK].pixelColor(45, 23)
-    open_leg = rendered_64[TrayIconVisual.DISCONNECTED_RED].pixelColor(45, 23)
+    closed_leg = rendered_64[TrayIconVisual.CONNECTED_GREEN_CHECK].pixelColor(46, 23)
+    open_leg = rendered_64[TrayIconVisual.DISCONNECTED_RED].pixelColor(46, 23)
     assert closed_leg.red() > 210 and closed_leg.green() > 210 and closed_leg.blue() > 210
     assert open_leg.alpha() == 0
 
@@ -294,53 +294,13 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
     win = MainWindow(store=store, bridge=bridge, loop_runner=runner)
 
     try:
-        # Padrão: Alternativa A (Cartões de Perfil) + Tema Escuro
-        assert win.current_ui_layout == UILayoutMode.CARDS
-        assert win._root_stack.currentWidget() is win._cards_view
+        # Padrão: Botão Central (HERO_RING) + Tema Preto Minimalista
+        assert win.current_ui_layout == UILayoutMode.HERO_RING
+        assert win._root_stack.currentWidget() is win._hero_view
         assert app.styleSheet() == DARK_STYLESHEET
+        assert "#000000" in DARK_STYLESHEET
 
-        # Conecta Perfil 1 clicando no switch do card na Alternativa A
-        card1 = win._cards_view.card_for_profile(p1.id)
-        assert card1 is not None
-        assert card1.toggle_switch.visual_state == "off"
-        card1.toggle_switch.click()
-
-        _wait_until(
-            app,
-            lambda: (
-                store.state.status == ConnectionStatus.CONNECTED
-                and card1.toggle_switch.visual_state == "on"
-            ),
-        )
-        assert card1.stats_widget.isHidden() is False
-        assert card1.ip_label.text() == "10.240.12.42"
-
-        # Abre editor via subview na Alternativa A e volta com safety cleanup
-        card1.edit_btn.click()
-        app.processEvents()
-        assert win._root_stack.currentWidget() is win._subview_page
-        assert win._editor.name_edit.text() == "Corporativa"
-        win._subview_back_btn.click()
-        app.processEvents()
-        assert win._root_stack.currentWidget() is win._cards_view
-
-        # Troca dinâmica de tema Escuro -> Claro
-        store.set_ui_theme(UITheme.LIGHT)
-        _wait_until(app, lambda: app.styleSheet() == LIGHT_STYLESHEET)
-
-        # Desconecta via switch do card
-        card1.toggle_switch.click()
-        _wait_until(
-            app,
-            lambda: (
-                store.state.status == ConnectionStatus.DISCONNECTED
-                and card1.toggle_switch.visual_state == "off"
-            ),
-        )
-
-        # Troca dinâmica para Alternativa B (Hero Power Ring)
-        store.set_ui_layout(UILayoutMode.HERO_RING)
-        _wait_until(app, lambda: win._root_stack.currentWidget() is win._hero_view)
+        # Conecta e desconecta na interface principal padrão (Botão Central)
         win._hero_view.profile_combo.setCurrentIndex(1)
         app.processEvents()
         assert store.selected_profile_id == p2.id
@@ -365,7 +325,48 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
             ),
         )
 
-        # Troca dinâmica para Alternativa C (Barra Ultra-Compacta + Abas)
+        # Troca dinâmica para Cartões de Perfil (CARDS) + conectar/subview/tema claro
+        store.set_ui_layout(UILayoutMode.CARDS)
+        _wait_until(app, lambda: win._root_stack.currentWidget() is win._cards_view)
+        card1 = win._cards_view.card_for_profile(p1.id)
+        assert card1 is not None
+        assert card1.toggle_switch.visual_state == "off"
+        card1.toggle_switch.click()
+
+        _wait_until(
+            app,
+            lambda: (
+                store.state.status == ConnectionStatus.CONNECTED
+                and card1.toggle_switch.visual_state == "on"
+            ),
+        )
+        assert card1.stats_widget.isHidden() is False
+        assert card1.ip_label.text() == "10.240.12.42"
+
+        # Abre editor via subview em Cartões e volta com safety cleanup
+        card1.edit_btn.click()
+        app.processEvents()
+        assert win._root_stack.currentWidget() is win._subview_page
+        assert win._editor.name_edit.text() == "Corporativa"
+        win._subview_back_btn.click()
+        app.processEvents()
+        assert win._root_stack.currentWidget() is win._cards_view
+
+        # Troca dinâmica de tema Preto Minimalista -> Claro
+        store.set_ui_theme(UITheme.LIGHT)
+        _wait_until(app, lambda: app.styleSheet() == LIGHT_STYLESHEET)
+
+        # Desconecta via switch do card
+        card1.toggle_switch.click()
+        _wait_until(
+            app,
+            lambda: (
+                store.state.status == ConnectionStatus.DISCONNECTED
+                and card1.toggle_switch.visual_state == "off"
+            ),
+        )
+
+        # Troca dinâmica para Barra Ultra-Compacta + Abas (COMPACT_BAR)
         store.set_ui_layout(UILayoutMode.COMPACT_BAR)
         _wait_until(app, lambda: win._root_stack.currentWidget() is win._compact_tabs_view)
         assert win._compact_tabs_view.is_drawer_expanded is False
@@ -465,7 +466,7 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
         _wait_until(app, lambda: app.styleSheet() == LIGHT_STYLESHEET)
         app_menu2 = win._build_appearance_menu()
         menu_actions2 = {act.text(): act for act in app_menu2.actions() if act.isCheckable()}
-        menu_actions2["Escuro Minimalista"].trigger()
+        menu_actions2["Preto Minimalista"].trigger()
         _wait_until(app, lambda: app.styleSheet() == DARK_STYLESHEET)
 
         # Valida UX em 3 níveis no editor (Camada 1 visível, 2 e 3 recolhidas por padrão)

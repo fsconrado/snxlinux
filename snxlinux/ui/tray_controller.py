@@ -135,9 +135,9 @@ class TrayController(QObject):
         layout_group = QActionGroup(self._interface_menu)
         layout_group.setExclusive(True)
         for mode, label in (
-            (UILayoutMode.CARDS, "Cartões de Perfil — Prático (Alt. A)"),
-            (UILayoutMode.HERO_RING, "Botão Central — Simples / Zen (Alt. B)"),
-            (UILayoutMode.COMPACT_BAR, "Barra Ultra-Compacta + Abas (Alt. C)"),
+            (UILayoutMode.HERO_RING, "Botão Central — Simples / Zen (Padrão)"),
+            (UILayoutMode.CARDS, "Cartões de Perfil — Prático"),
+            (UILayoutMode.COMPACT_BAR, "Barra Ultra-Compacta + Abas"),
             (UILayoutMode.CLASSIC, "Completa — Sidebar, Editor e Logs (Avançado)"),
         ):
             act = QAction(label, self._interface_menu)
@@ -157,7 +157,7 @@ class TrayController(QObject):
         theme_group = QActionGroup(self._interface_menu)
         theme_group.setExclusive(True)
         for th, label in (
-            (UITheme.DARK, "Tema Escuro Minimalista"),
+            (UITheme.DARK, "Tema Preto Minimalista"),
             (UITheme.LIGHT, "Tema Claro / Nativo"),
         ):
             act = QAction(label, self._interface_menu)
