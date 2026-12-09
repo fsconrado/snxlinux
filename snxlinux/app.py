@@ -24,6 +24,7 @@ from snxlinux.ui.main_window import MainWindow
 from snxlinux.ui.single_instance import SingleInstanceGuard
 from snxlinux.ui.theme import stylesheet_for_theme
 from snxlinux.ui.tray_controller import TrayController
+from snxlinux.ui.tray_icons import icon_for_state
 
 
 def _resolve_app_icon() -> QIcon:
@@ -78,8 +79,7 @@ def main() -> int:
     bridge = QtStoreBridge(store)
     window = MainWindow(store=store, bridge=bridge, loop_runner=loop_runner)
     instance_guard.set_activate_callback(window.show_and_focus)
-    if not app_icon.isNull():
-        window.setWindowIcon(app_icon)
+    window.setWindowIcon(icon_for_state(store.state))
 
     def handle_quit() -> None:
         if store.settings.disconnect_on_quit and (
@@ -120,6 +120,7 @@ def main() -> int:
 
     def sync_tray_state(state: ConnectionState) -> None:
         tray.update_state(state)
+        window.setWindowIcon(icon_for_state(state))
 
     def sync_tray_settings(settings: AppSettings) -> None:
         tray.set_notifications_enabled(settings.desktop_notifications)

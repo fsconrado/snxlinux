@@ -12,8 +12,8 @@
   <a href="https://github.com/fsconrado/snxlinux/actions/workflows/tests.yml">
     <img src="https://github.com/fsconrado/snxlinux/actions/workflows/tests.yml/badge.svg" alt="Tests" />
   </a>
-  <a href="https://github.com/fsconrado/snxlinux/releases/tag/v1.4.1">
-    <img src="https://img.shields.io/badge/vers%C3%A3o-v1.4.1-0284C7" alt="Versão v1.4.1" />
+  <a href="https://github.com/fsconrado/snxlinux/releases/tag/v1.4.2">
+    <img src="https://img.shields.io/badge/vers%C3%A3o-v1.4.2-0284C7" alt="Versão v1.4.2" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-16A34A" alt="Licença MIT" />
@@ -80,10 +80,11 @@ Alterne **ao vivo** pelo botão **`Visual ▾`** na própria janela entre **4 la
   1. **Essencial:** Nome do Perfil, Servidor, Porta, Detectar Servidor, Usuário, Senha e Keyring.
   2. **Conexão e Certificados (1 clique):** Autenticação (`Auto`, Senha, Senha + Token/OTP, Certificado `.p12`/`.pfx`, SAML/SSO), `login-type`, Protocolo (`SSL` / `IPsec`), IKEv1/IKEv2, ignorar certificado autoassinado e CA customizada.
   3. **Avançado (1 clique):** Health-Check TCP, `ike-persist`, **Rotas adicionais** (normaliza IPv4 sem máscara automaticamente para `/32` evitando conflito com Wi-Fi local), **MTU** (`1350` / `Auto`), transporte IPsec (`udp` / `tcpt` / `kernel`), `set-routing-domains`, `default-route`, `disable-ipv6`, reconexão automática/persistente e argumentos extras.
-- **Ícone dinâmico na bandeja do sistema (`QSystemTrayIcon`):**
-  - **Vermelho:** Desconectado / Erro (`✕`)
-  - **Laranja:** Conectando, Reconectando, Desconectando, Aguardando MFA/OTP ou Degradado
-  - **Verde com check (`✓`):** Conectado e saudável
+- **Ícone dinâmico na bandeja do sistema (`QSystemTrayIcon`) e barra de tarefas:**
+  - **Vermelho (cadeado aberto):** Desconectado
+  - **Vermelho escuro (cadeado aberto com `✕`):** Erro na conexão
+  - **Laranja (cadeado entreaberto `•••`):** Conectando, Reconectando, Desconectando, Aguardando MFA/OTP ou Degradado
+  - **Verde (cadeado fechado):** Conectado e saudável
 - **Instância única (`QLocalServer`):** clicar novamente no atalho traz a janela já aberta para frente, sem duplicar processo nem ícone na bandeja.
 - **Suporte interativo completo ao `snx-rs` / `snxctl` 6.7.0+:**
   - Envio seguro de senha do Keyring e modal nativo para código **2FA / Token / OTP** via Pseudo-Terminal (`pty.openpty()`).

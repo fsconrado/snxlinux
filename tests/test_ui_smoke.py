@@ -84,7 +84,7 @@ def test_tray_icons_colors_and_symbols() -> None:
         px = render_shield_pixmap(visual, 32)
         assert not px.isNull()
         img = px.toImage()
-        # Amostra ponto superior interno do escudo (fora do check/X central)
+        # Amostra ponto superior interno do escudo (fora do cadeado central)
         c: QColor = img.pixelColor(16, 8)
         assert c.alpha() > 200
         if expected_dominant == "red":
@@ -93,6 +93,16 @@ def test_tray_icons_colors_and_symbols() -> None:
             assert c.red() > c.blue() and c.green() > c.blue() and c.red() > 180
         elif expected_dominant == "green":
             assert c.green() > c.red() and c.green() > c.blue()
+
+    # Garante imagens distintas nos 4 visuais e diferença real entre arco fechado (conectado) e aberto (desconectado)
+    rendered_64 = {v: render_shield_pixmap(v, 64).toImage() for v in TrayIconVisual}
+    raw_images = {bytes(img.constBits()) for img in rendered_64.values()}
+    assert len(raw_images) == 4
+
+    closed_leg = rendered_64[TrayIconVisual.CONNECTED_GREEN_CHECK].pixelColor(39, 29)
+    open_leg = rendered_64[TrayIconVisual.DISCONNECTED_RED].pixelColor(39, 29)
+    assert closed_leg.red() > 210 and closed_leg.green() > 210 and closed_leg.blue() > 210
+    assert open_leg.red() > open_leg.green() and open_leg.green() < 150
 
     icon = icon_for_state(ConnectionState.connected(fake_session))
     assert not icon.isNull()
