@@ -1,4 +1,4 @@
-"""Geração dinâmica de ícones coloridos com cadeado estilizado para bandeja e barra de tarefas."""
+"""Geração dinâmica de ícones de cadeado-escudo estilizado para bandeja e barra de tarefas."""
 
 from __future__ import annotations
 
@@ -60,111 +60,137 @@ def visual_for_state(state: ConnectionState) -> TrayIconVisual:
     return TrayIconVisual.DISCONNECTED_RED
 
 
-def _build_shield_path(s: float) -> QPainterPath:
-    shield = QPainterPath()
-    shield.moveTo(s * 0.50, s * 0.06)
-    shield.lineTo(s * 0.89, s * 0.21)
-    shield.cubicTo(
-        s * 0.89,
-        s * 0.55,
-        s * 0.74,
-        s * 0.80,
-        s * 0.50,
-        s * 0.94,
-    )
-    shield.cubicTo(
-        s * 0.26,
-        s * 0.80,
-        s * 0.11,
-        s * 0.55,
-        s * 0.11,
-        s * 0.21,
-    )
-    shield.closeSubpath()
-    return shield
+def _build_shackle_path(visual: TrayIconVisual, s: float) -> QPainterPath:
+    """Arco protagonista do cadeado: fechado, entreaberto ou amplamente aberto."""
+    shackle = QPainterPath()
+    if visual == TrayIconVisual.CONNECTED_GREEN_CHECK:
+        shackle.moveTo(s * 0.30, s * 0.46)
+        shackle.lineTo(s * 0.30, s * 0.31)
+        shackle.arcTo(
+            QRectF(s * 0.30, s * 0.11, s * 0.40, s * 0.40),
+            180.0,
+            -180.0,
+        )
+        shackle.lineTo(s * 0.70, s * 0.46)
+    elif visual == TrayIconVisual.TRANSITION_ORANGE:
+        shackle.moveTo(s * 0.29, s * 0.46)
+        shackle.lineTo(s * 0.29, s * 0.31)
+        shackle.arcTo(
+            QRectF(s * 0.29, s * 0.11, s * 0.42, s * 0.38),
+            180.0,
+            -145.0,
+        )
+    else:
+        shackle.moveTo(s * 0.28, s * 0.46)
+        shackle.lineTo(s * 0.28, s * 0.30)
+        shackle.cubicTo(
+            s * 0.28,
+            s * 0.075,
+            s * 0.64,
+            s * 0.065,
+            s * 0.80,
+            s * 0.23,
+        )
+    return shackle
 
 
-def _build_vault_body_path(s: float, dy: float = 0.0) -> QPainterPath:
-    """Corpo de cadeado estilizado em silhueta 'sculpted vault' acompanhando o escudo."""
+def _build_sculpted_body_path(s: float) -> QPainterPath:
+    """Corpo 'sculpted shield-vault' do cadeado ocupando ~85% da largura do ícone."""
     p = QPainterPath()
     # Topo levemente arqueado com ombros chanfrados
-    p.moveTo(s * 0.34, s * 0.495 + dy)
-    p.quadTo(s * 0.50, s * 0.470 + dy, s * 0.66, s * 0.495 + dy)
+    p.moveTo(s * 0.22, s * 0.425)
+    p.quadTo(s * 0.50, s * 0.395, s * 0.78, s * 0.425)
     p.cubicTo(
-        s * 0.715,
-        s * 0.505 + dy,
-        s * 0.735,
-        s * 0.545 + dy,
-        s * 0.725,
-        s * 0.600 + dy,
+        s * 0.84,
+        s * 0.435,
+        s * 0.86,
+        s * 0.470,
+        s * 0.86,
+        s * 0.525,
     )
-    # Flanco direito afunilado até quilha inferior suave
+    # Lateral direita em silhueta de escudo até quilha inferior
     p.cubicTo(
-        s * 0.712,
-        s * 0.700 + dy,
-        s * 0.630,
-        s * 0.785 + dy,
-        s * 0.500,
-        s * 0.835 + dy,
+        s * 0.85,
+        s * 0.720,
+        s * 0.70,
+        s * 0.865,
+        s * 0.50,
+        s * 0.945,
     )
-    # Flanco esquerdo simétrico
+    # Lateral esquerda simétrica
     p.cubicTo(
-        s * 0.370,
-        s * 0.785 + dy,
-        s * 0.288,
-        s * 0.700 + dy,
-        s * 0.275,
-        s * 0.600 + dy,
+        s * 0.30,
+        s * 0.865,
+        s * 0.15,
+        s * 0.720,
+        s * 0.14,
+        s * 0.525,
     )
     p.cubicTo(
-        s * 0.265,
-        s * 0.545 + dy,
-        s * 0.285,
-        s * 0.505 + dy,
-        s * 0.340,
-        s * 0.495 + dy,
+        s * 0.14,
+        s * 0.470,
+        s * 0.16,
+        s * 0.435,
+        s * 0.22,
+        s * 0.425,
     )
     p.closeSubpath()
     return p
 
 
-def _build_shackle_path(visual: TrayIconVisual, s: float, dy: float = 0.0) -> QPainterPath:
-    """Arco do cadeado: fechado (conectado), entreaberto (transição) ou aberto (desconectado/erro)."""
-    shackle = QPainterPath()
-    if visual == TrayIconVisual.CONNECTED_GREEN_CHECK:
-        shackle.moveTo(s * 0.380, s * 0.505 + dy)
-        shackle.lineTo(s * 0.380, s * 0.425 + dy)
-        shackle.arcTo(
-            QRectF(s * 0.380, s * 0.305 + dy, s * 0.240, s * 0.240),
-            180.0,
-            -180.0,
+def _draw_keyhole(painter: QPainter, s: float, dy: float, color: QColor) -> None:
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    r_head = max(1.9, s * 0.088)
+    painter.drawEllipse(QPointF(s * 0.50, s * 0.615 + dy), r_head, r_head)
+
+    stem = QPainterPath()
+    stem.moveTo(s * 0.452, s * 0.655 + dy)
+    stem.lineTo(s * 0.548, s * 0.655 + dy)
+    stem.lineTo(s * 0.528, s * 0.815 + dy)
+    stem.lineTo(s * 0.472, s * 0.815 + dy)
+    stem.closeSubpath()
+    painter.drawPath(stem)
+
+
+def _draw_emblem(
+    painter: QPainter,
+    visual: TrayIconVisual,
+    s: float,
+    dy: float,
+    color: QColor,
+) -> None:
+    if visual == TrayIconVisual.ERROR_RED_X:
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(
+            QPen(
+                color,
+                max(2.3, s * 0.105),
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+                Qt.PenJoinStyle.RoundJoin,
+            )
         )
-        shackle.lineTo(s * 0.620, s * 0.505 + dy)
+        painter.drawLine(
+            QPointF(s * 0.375, s * 0.555 + dy),
+            QPointF(s * 0.625, s * 0.795 + dy),
+        )
+        painter.drawLine(
+            QPointF(s * 0.625, s * 0.555 + dy),
+            QPointF(s * 0.375, s * 0.795 + dy),
+        )
     elif visual == TrayIconVisual.TRANSITION_ORANGE:
-        shackle.moveTo(s * 0.375, s * 0.505 + dy)
-        shackle.lineTo(s * 0.375, s * 0.425 + dy)
-        shackle.arcTo(
-            QRectF(s * 0.375, s * 0.305 + dy, s * 0.245, s * 0.240),
-            180.0,
-            -165.0,
-        )
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        r_dot = max(1.3, s * 0.052)
+        for dx in (-0.145, 0.0, 0.145):
+            painter.drawEllipse(QPointF(s * (0.50 + dx), s * 0.675 + dy), r_dot, r_dot)
     else:
-        # Aberto com haste em arco contínuo suave e vão amplo acima do ombro direito
-        shackle.moveTo(s * 0.370, s * 0.505 + dy)
-        shackle.lineTo(s * 0.370, s * 0.425 + dy)
-        shackle.cubicTo(
-            s * 0.370,
-            s * 0.285 + dy,
-            s * 0.600,
-            s * 0.285 + dy,
-            s * 0.680,
-            s * 0.385 + dy,
-        )
-    return shackle
+        _draw_keyhole(painter, s, dy, color)
 
 
 def render_shield_pixmap(visual: TrayIconVisual, size: int = 32) -> QPixmap:
-    """Renderiza escudo colorido com cadeado estilizado aberto/fechado e detalhes por estado."""
+    """Renderiza cadeado estilizado protagonista (aberto/fechado) com as cores de status."""
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
 
@@ -174,59 +200,13 @@ def render_shield_pixmap(visual: TrayIconVisual, size: int = 32) -> QPixmap:
     s = float(size)
     top_color, bottom_color, border_color = _PALETTE[visual]
 
-    # 1. Escudo com gradiente vertical mantendo as cores de status
-    shield = _build_shield_path(s)
-    shield_grad = QLinearGradient(0.0, s * 0.06, 0.0, s * 0.94)
-    shield_grad.setColorAt(0.0, top_color)
-    shield_grad.setColorAt(1.0, bottom_color)
-
-    painter.setBrush(shield_grad)
-    painter.setPen(
-        QPen(
-            border_color,
-            max(1.4, s * 0.055),
-            Qt.PenStyle.SolidLine,
-            Qt.PenCapStyle.RoundCap,
-            Qt.PenJoinStyle.RoundJoin,
-        )
-    )
-    painter.drawPath(shield)
-
-    # Brilho sutil na metade superior para destacar em painéis escuros e claros
-    sheen = QPainterPath()
-    sheen.moveTo(s * 0.50, s * 0.11)
-    sheen.lineTo(s * 0.83, s * 0.23)
-    sheen.quadTo(s * 0.65, s * 0.44, s * 0.17, s * 0.40)
-    sheen.lineTo(s * 0.17, s * 0.23)
-    sheen.closeSubpath()
-    painter.fillPath(sheen, QColor(255, 255, 255, 42))
-
-    # 2. Cadeado estilizado (sombra sutil + arco + corpo "sculpted vault")
-    shackle_w = max(2.0, s * 0.088)
-    shadow_offset = max(0.7, s * 0.025)
-    shadow_color = QColor(0, 0, 0, 75)
-
-    shackle_shadow = _build_shackle_path(visual, s, dy=shadow_offset)
+    # 1. Arco de alto contraste em duas camadas (borda profunda + núcleo claro)
+    shackle = _build_shackle_path(visual, s)
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.setPen(
         QPen(
-            shadow_color,
-            shackle_w,
-            Qt.PenStyle.SolidLine,
-            Qt.PenCapStyle.RoundCap,
-            Qt.PenJoinStyle.RoundJoin,
-        )
-    )
-    painter.drawPath(shackle_shadow)
-
-    body_shadow = _build_vault_body_path(s, dy=shadow_offset)
-    painter.fillPath(body_shadow, shadow_color)
-
-    shackle = _build_shackle_path(visual, s)
-    painter.setPen(
-        QPen(
-            QColor("#F8FAFC"),
-            shackle_w,
+            border_color,
+            max(3.2, s * 0.165),
             Qt.PenStyle.SolidLine,
             Qt.PenCapStyle.RoundCap,
             Qt.PenJoinStyle.RoundJoin,
@@ -234,15 +214,28 @@ def render_shield_pixmap(visual: TrayIconVisual, size: int = 32) -> QPixmap:
     )
     painter.drawPath(shackle)
 
-    body = _build_vault_body_path(s)
-    body_grad = QLinearGradient(0.0, s * 0.47, 0.0, s * 0.84)
-    body_grad.setColorAt(0.0, QColor("#FFFFFF"))
-    body_grad.setColorAt(1.0, QColor("#DCE5F2"))
+    painter.setPen(
+        QPen(
+            QColor("#F8FAFC"),
+            max(1.8, s * 0.095),
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+    )
+    painter.drawPath(shackle)
+
+    # 2. Corpo do cadeado em silhueta sculpted shield-vault
+    body = _build_sculpted_body_path(s)
+    body_grad = QLinearGradient(0.0, s * 0.40, 0.0, s * 0.945)
+    body_grad.setColorAt(0.0, top_color)
+    body_grad.setColorAt(1.0, bottom_color)
+
     painter.setBrush(body_grad)
     painter.setPen(
         QPen(
-            border_color.darker(115),
-            max(0.8, s * 0.022),
+            border_color,
+            max(1.5, s * 0.055),
             Qt.PenStyle.SolidLine,
             Qt.PenCapStyle.RoundCap,
             Qt.PenJoinStyle.RoundJoin,
@@ -250,39 +243,20 @@ def render_shield_pixmap(visual: TrayIconVisual, size: int = 32) -> QPixmap:
     )
     painter.drawPath(body)
 
-    # 3. Núcleo gravado dentro do corpo branco
-    engraving = border_color
-    if visual == TrayIconVisual.ERROR_RED_X:
-        painter.setPen(
-            QPen(
-                engraving,
-                max(1.8, s * 0.078),
-                Qt.PenStyle.SolidLine,
-                Qt.PenCapStyle.RoundCap,
-                Qt.PenJoinStyle.RoundJoin,
-            )
-        )
-        painter.drawLine(QPointF(s * 0.425, s * 0.585), QPointF(s * 0.575, s * 0.725))
-        painter.drawLine(QPointF(s * 0.575, s * 0.585), QPointF(s * 0.425, s * 0.725))
-    elif visual == TrayIconVisual.TRANSITION_ORANGE:
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(engraving)
-        r_dot = max(1.0, s * 0.036)
-        for dx in (-0.095, 0.0, 0.095):
-            painter.drawEllipse(QPointF(s * (0.50 + dx), s * 0.650), r_dot, r_dot)
-    else:
-        # Fechadura estilizada moderna (ponto + fenda afunilada)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(engraving)
-        r_key = max(1.4, s * 0.056)
-        painter.drawEllipse(QPointF(s * 0.500, s * 0.610), r_key, r_key)
-        slot = QPainterPath()
-        slot.moveTo(s * 0.472, s * 0.635)
-        slot.lineTo(s * 0.528, s * 0.635)
-        slot.lineTo(s * 0.516, s * 0.745)
-        slot.lineTo(s * 0.484, s * 0.745)
-        slot.closeSubpath()
-        painter.drawPath(slot)
+    # Brilho vítreo superior para nitidez em barras claras e escuras
+    sheen = QPainterPath()
+    sheen.moveTo(s * 0.22, s * 0.445)
+    sheen.quadTo(s * 0.50, s * 0.420, s * 0.78, s * 0.445)
+    sheen.cubicTo(s * 0.81, s * 0.460, s * 0.82, s * 0.490, s * 0.81, s * 0.535)
+    sheen.quadTo(s * 0.50, s * 0.625, s * 0.19, s * 0.575)
+    sheen.cubicTo(s * 0.17, s * 0.510, s * 0.18, s * 0.460, s * 0.22, s * 0.445)
+    sheen.closeSubpath()
+    painter.fillPath(sheen, QColor(255, 255, 255, 45))
+
+    # 3. Emblema central luminoso com sombra suave
+    shadow_dy = max(0.7, s * 0.025)
+    _draw_emblem(painter, visual, s, shadow_dy, QColor(0, 0, 0, 72))
+    _draw_emblem(painter, visual, s, 0.0, QColor("#FFFFFF"))
 
     painter.end()
     return pixmap

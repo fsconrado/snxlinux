@@ -12,8 +12,8 @@
   <a href="https://github.com/fsconrado/snxlinux/actions/workflows/tests.yml">
     <img src="https://github.com/fsconrado/snxlinux/actions/workflows/tests.yml/badge.svg" alt="Tests" />
   </a>
-  <a href="https://github.com/fsconrado/snxlinux/releases/tag/v1.4.2">
-    <img src="https://img.shields.io/badge/vers%C3%A3o-v1.4.2-0284C7" alt="Versão v1.4.2" />
+  <a href="https://github.com/fsconrado/snxlinux/releases/tag/v1.4.3">
+    <img src="https://img.shields.io/badge/vers%C3%A3o-v1.4.3-0284C7" alt="Versão v1.4.3" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-16A34A" alt="Licença MIT" />
