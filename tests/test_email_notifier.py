@@ -227,9 +227,9 @@ def test_settings_dialog_email_fields() -> None:
     about_dlg = SettingsDialog(
         settings=cfg,
         on_test_snxctl=lambda _p, _cb: None,
-        initial_tab=2,
+        initial_tab=SettingsDialog.TAB_ABOUT,
     )
-    assert about_dlg.tab_widget.currentIndex() == 2
+    assert about_dlg.tab_widget.currentIndex() == SettingsDialog.TAB_ABOUT
     about_text = " ".join(lbl.text() for lbl in about_dlg.findChildren(type(about_dlg.donation_label)))
     assert "Fabiano Santos Conrado" in about_text
     assert "github.com/fsconrado/snxlinux" in about_text

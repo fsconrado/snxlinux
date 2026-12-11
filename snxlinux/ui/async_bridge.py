@@ -86,6 +86,7 @@ class QtStoreBridge(QObject):
     logs_cleared = Signal()
     settings_changed = Signal(object)
     diagnostics_changed = Signal(object)
+    security_changed = Signal(object)
     notification_requested = Signal(str, str)
 
     def __init__(self, store: VPNStore, parent: QObject | None = None) -> None:
@@ -113,6 +114,8 @@ class QtStoreBridge(QObject):
         elif event == "diagnostics_changed":
             assert isinstance(payload, SystemDiagnostics)
             self.diagnostics_changed.emit(payload)
+        elif event == "security_changed":
+            self.security_changed.emit(payload)
         elif event == "notification_requested":
             title, message = payload
             self.notification_requested.emit(str(title), str(message))

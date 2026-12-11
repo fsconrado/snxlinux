@@ -82,6 +82,27 @@ _NOISE_LINE_MARKERS = (
 )
 
 
+def detect_snxctl_binary(custom_path: Optional[str] = None) -> Optional[str]:
+    """Localiza o binário executável do `snxctl` no sistema."""
+    candidates: list[Path] = []
+    if custom_path and custom_path.strip():
+        candidates.append(Path(custom_path.strip()).expanduser())
+    which_path = shutil.which("snxctl")
+    if which_path:
+        candidates.append(Path(which_path))
+    candidates.extend(
+        [
+            Path("/usr/local/bin/snxctl"),
+            Path("/usr/bin/snxctl"),
+            Path.home() / ".cargo" / "bin" / "snxctl",
+        ]
+    )
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
 def _extract_clean_error_summary(output: str) -> str:
     """Remove ANSI e ruído para exibir a mensagem real de erro de forma legível."""
     cleaned = _ANSI_STRIP_RE.sub("", output).strip()
@@ -341,23 +362,7 @@ class SnxRsBackend:
         self._custom_snxctl_path = path.strip() if path and path.strip() else None
 
     def resolve_snxctl_path(self) -> Optional[str]:
-        candidates: list[Path] = []
-        if self._custom_snxctl_path:
-            candidates.append(Path(self._custom_snxctl_path).expanduser())
-        which_path = shutil.which("snxctl")
-        if which_path:
-            candidates.append(Path(which_path))
-        candidates.extend(
-            [
-                Path("/usr/local/bin/snxctl"),
-                Path("/usr/bin/snxctl"),
-                Path.home() / ".cargo" / "bin" / "snxctl",
-            ]
-        )
-        for candidate in candidates:
-            if candidate.is_file() and os.access(candidate, os.X_OK):
-                return str(candidate)
-        return None
+        return detect_snxctl_binary(self._custom_snxctl_path)
 
     def resolve_snx_rs_path(self) -> Optional[str]:
         candidates: list[Path] = []

@@ -16,6 +16,7 @@ from snxlinux.core.config_generator import SnxConfigGenerator
 from snxlinux.core.connection_monitor import ConnectionMonitor
 from snxlinux.core.credential_store import CredentialStoreProtocol, KeyringCredentialStore
 from snxlinux.core.email_notifier import EmailNotifier
+from snxlinux.core.i18n import normalize_language, set_language as apply_active_language
 from snxlinux.core.log_sanitizer import LogSanitizer
 from snxlinux.core.models import (
     ActiveSessionInfo,
@@ -33,6 +34,12 @@ from snxlinux.core.models import (
 )
 from snxlinux.core.network_inspector import NetworkInterfaceInspector, tcp_health_check
 from snxlinux.core.profile_repository import ProfileRepository, SettingsRepository
+from snxlinux.core.security_monitor import (
+    SecurityBackupInfo,
+    SecurityCheckReport,
+    SecurityMonitorService,
+    SecurityUpdateManager,
+)
 
 _UNSET = object()
 
@@ -85,6 +92,8 @@ class VPNStore:
         config_generator: Optional[SnxConfigGenerator] = None,
         autostart_dir: Optional[Path] = None,
         email_notifier: Optional[EmailNotifier] = None,
+        security_monitor: Optional[SecurityMonitorService] = None,
+        security_update_manager: Optional[SecurityUpdateManager] = None,
     ) -> None:
         self.profile_repo = profile_repo or ProfileRepository()
         self.settings_repo = settings_repo or SettingsRepository()
@@ -98,7 +107,20 @@ class VPNStore:
         self._autostart_dir = autostart_dir
 
         self.settings: AppSettings = self.settings_repo.load()
+        apply_active_language(self.settings.language)
         self._env_mock_forced = os.environ.get("SNXLINUX_MOCK") == "1"
+
+        self.security_update_manager = security_update_manager or (
+            security_monitor.update_manager
+            if security_monitor is not None
+            else SecurityUpdateManager()
+        )
+        self.security_monitor = security_monitor or SecurityMonitorService(
+            update_manager=self.security_update_manager
+        )
+        self.security_report: SecurityCheckReport = SecurityCheckReport()
+        self._security_task: Optional[asyncio.Task[None]] = None
+        self._security_wakeup_event = asyncio.Event()
 
         self._real_backend = SnxRsBackend(
             log_sanitizer=self.log_sanitizer,
@@ -323,6 +345,7 @@ class VPNStore:
         smtp_password: Any = _UNSET,
     ) -> SystemDiagnostics:
         self.settings = deepcopy(new_settings)
+        apply_active_language(self.settings.language)
         self.settings_repo.save(self.settings)
 
         if smtp_password is not _UNSET:
@@ -347,6 +370,11 @@ class VPNStore:
                 "Sistema",
                 f"Não foi possível atualizar autostart: {exc}",
             )
+
+        if self.settings.security_monitor_enabled:
+            self.start_security_scheduler()
+        else:
+            self.stop_security_scheduler()
 
         self._emit("settings_changed", self.settings)
         return await self.run_diagnostics()
@@ -385,6 +413,169 @@ class VPNStore:
         self.settings.ui_theme = target
         self.settings_repo.save(self.settings)
         self._emit("settings_changed", self.settings)
+
+    def set_language(self, language: str) -> None:
+        """Atualiza e persiste o idioma ativo com efeito imediato na interface."""
+        normalized = normalize_language(language) or "en"
+        apply_active_language(normalized)
+        if self.settings.language != normalized:
+            self.settings.language = normalized
+            self.settings_repo.save(self.settings)
+        self._emit("settings_changed", self.settings)
+
+    def start_security_scheduler(self) -> None:
+        """Inicia agendamento em 2º plano apenas quando habilitado pelo usuário (opt-in)."""
+        if not self.settings.security_monitor_enabled:
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._security_task is not None and not self._security_task.done():
+            self._security_wakeup_event.set()
+            return
+        self._security_task = asyncio.create_task(
+            self._security_scheduler_loop(),
+            name="snxlinux-security-monitor",
+        )
+
+    def stop_security_scheduler(self) -> None:
+        """Interrompe o agendamento de segurança sem afetar a VPN."""
+        if self._security_task is not None and not self._security_task.done():
+            self._security_task.cancel()
+        self._security_task = None
+
+    async def _security_scheduler_loop(self) -> None:
+        try:
+            while self.settings.security_monitor_enabled:
+                try:
+                    await self.check_security_now()
+                except Exception:
+                    pass
+                interval_sec = float(
+                    max(12, int(self.settings.security_check_interval_hours)) * 3600
+                )
+                self._security_wakeup_event.clear()
+                try:
+                    await asyncio.wait_for(
+                        self._security_wakeup_event.wait(),
+                        timeout=interval_sec,
+                    )
+                except asyncio.TimeoutError:
+                    pass
+        except asyncio.CancelledError:
+            return
+
+    async def check_security_now(self) -> SecurityCheckReport:
+        """Executa verificação isolada de segurança/atualizações nas fontes oficiais."""
+        try:
+            report = await self.security_monitor.check_all(
+                diagnostics=self.diagnostics,
+                custom_snxctl_path=self.settings.custom_snxctl_path,
+            )
+        except Exception as exc:
+            report = SecurityCheckReport(
+                checked_at=datetime.now(timezone.utc),
+                error_message=str(exc),
+            )
+        self.security_report = report
+        self._emit("security_changed", report)
+        return report
+
+    def ignore_security_alert(self, alert_id: str) -> None:
+        """Persiste um alerta como ignorado sem removê-lo do mecanismo de restauração."""
+        clean_id = (alert_id or "").strip()
+        if not clean_id:
+            return
+        if clean_id not in self.settings.ignored_security_alerts:
+            self.settings.ignored_security_alerts.append(clean_id)
+            self.settings_repo.save(self.settings)
+        self._emit("settings_changed", self.settings)
+        self._emit("security_changed", self.security_report)
+
+    def restore_ignored_security_alerts(self) -> None:
+        """Restaura todos os alertas previamente ignorados."""
+        if self.settings.ignored_security_alerts:
+            self.settings.ignored_security_alerts.clear()
+            self.settings_repo.save(self.settings)
+        self._emit("settings_changed", self.settings)
+        self._emit("security_changed", self.security_report)
+
+    def _refresh_backup_in_report(self, component: str) -> None:
+        info = self.security_update_manager.get_backup_info(component)
+        for comp in self.security_report.components:
+            if comp.component == component:
+                comp.backup_info = info
+        self._emit("security_changed", self.security_report)
+
+    async def update_managed_component(
+        self,
+        component: str,
+        download_url: str,
+        target_version: str,
+    ) -> SecurityBackupInfo:
+        """Atualiza um componente na whitelist (`snx-rs`) salvando backup da versão anterior."""
+        installed_ver: Optional[str] = None
+        for comp in self.security_report.components:
+            if comp.component == component:
+                installed_ver = comp.installed_version
+                break
+        if installed_ver is None:
+            installed_ver = self.security_monitor.detect_installed_snx_rs_version(
+                diagnostics=self.diagnostics,
+                custom_snxctl_path=self.settings.custom_snxctl_path,
+            )
+        info = await asyncio.to_thread(
+            self.security_update_manager.update_component,
+            component,
+            download_url,
+            target_version,
+            installed_ver,
+        )
+        self.append_log(
+            LogLevel.INFO,
+            "Segurança",
+            f"Componente {component} atualizado para {target_version} (backup anterior: {info.version}).",
+        )
+        try:
+            await self.run_diagnostics()
+        except Exception:
+            pass
+        await self.check_security_now()
+        return info
+
+    async def rollback_managed_component(self, component: str) -> SecurityBackupInfo:
+        """Reverte um componente da whitelist (`snx-rs`) para o backup salvo."""
+        info = await asyncio.to_thread(
+            self.security_update_manager.rollback_component,
+            component,
+        )
+        self.append_log(
+            LogLevel.INFO,
+            "Segurança",
+            f"Componente {component} revertido para a versão salva {info.version}.",
+        )
+        try:
+            await self.run_diagnostics()
+        except Exception:
+            pass
+        await self.check_security_now()
+        return info
+
+    async def delete_old_component_backup(self, component: str) -> bool:
+        """Apaga definitivamente apenas o backup controlado de `component` (`snx-rs`)."""
+        deleted = await asyncio.to_thread(
+            self.security_update_manager.delete_old_backup,
+            component,
+        )
+        self._refresh_backup_in_report(component)
+        if deleted:
+            self.append_log(
+                LogLevel.INFO,
+                "Segurança",
+                f"Backup antigo de {component} removido do armazenamento local.",
+            )
+        return deleted
 
     async def run_diagnostics(self) -> SystemDiagnostics:
         self.diagnostics = await self.backend.diagnose()

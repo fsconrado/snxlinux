@@ -114,9 +114,11 @@ def test_profile_switching_sync_and_autosave(tmp_path: Path) -> None:
     sanitizer = LogSanitizer()
     backend = MockVPNBackend(log_sanitizer=sanitizer, connect_delay=0.01)
     creds = InMemoryCredentialStore()
+    settings_repo = SettingsRepository(tmp_path / "settings.json")
+    settings_repo.save(AppSettings(language="pt-BR"))
     store = VPNStore(
         profile_repo=ProfileRepository(tmp_path / "profiles.json"),
-        settings_repo=SettingsRepository(tmp_path / "settings.json"),
+        settings_repo=settings_repo,
         credential_store=creds,
         log_sanitizer=sanitizer,
         backend=backend,
@@ -270,9 +272,11 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
 
     sanitizer = LogSanitizer()
     backend = MockVPNBackend(log_sanitizer=sanitizer, connect_delay=0.01)
+    settings_repo = SettingsRepository(tmp_path / "settings.json")
+    settings_repo.save(AppSettings(language="pt-BR"))
     store = VPNStore(
         profile_repo=ProfileRepository(tmp_path / "profiles.json"),
-        settings_repo=SettingsRepository(tmp_path / "settings.json"),
+        settings_repo=settings_repo,
         credential_store=InMemoryCredentialStore(),
         log_sanitizer=sanitizer,
         backend=backend,
@@ -536,9 +540,11 @@ def test_manual_reconnect_ui_controls(tmp_path: Path) -> None:
 
     sanitizer = LogSanitizer()
     backend = MockVPNBackend(log_sanitizer=sanitizer, connect_delay=0.01)
+    settings_repo = SettingsRepository(tmp_path / "settings.json")
+    settings_repo.save(AppSettings(language="pt-BR"))
     store = VPNStore(
         profile_repo=ProfileRepository(tmp_path / "profiles.json"),
-        settings_repo=SettingsRepository(tmp_path / "settings.json"),
+        settings_repo=settings_repo,
         credential_store=InMemoryCredentialStore(),
         log_sanitizer=sanitizer,
         backend=backend,
@@ -661,3 +667,195 @@ def test_manual_reconnect_ui_controls(tmp_path: Path) -> None:
         bridge.detach()
         win.close()
         runner.shutdown()
+
+
+def test_security_tab_opt_in_and_live_language_switch(tmp_path: Path) -> None:
+    """Valida opt-in discreto de Segurança nos 4 layouts e tradução ao vivo de toda a UI."""
+    from PySide6.QtWidgets import QPushButton
+
+    from snxlinux import __version__
+    from snxlinux.core.i18n import TRANSLATIONS, get_language, set_language
+    from snxlinux.core.models import SystemDiagnostics
+    from snxlinux.core.security_monitor import SecurityMonitorService, SecurityUpdateManager
+    from snxlinux.ui.settings_dialog import SettingsDialog
+
+    app = _ensure_qapp()
+    prev_lang = get_language()
+
+    spy_calls: list[tuple[str, str]] = []
+    responses = {
+        "repos/ancwrd1/snx-rs/releases/latest": {
+            "tag_name": "v9.9.0",
+            "name": "snx-rs 9.9.0",
+            "html_url": "https://github.com/ancwrd1/snx-rs/releases/tag/v9.9.0",
+            "body": "### Improvements\n- Stability fixes",
+        },
+        "repos/ancwrd1/snx-rs/security-advisories": [],
+        "repos/fsconrado/snxlinux/releases/latest": {
+            "tag_name": f"v{__version__}",
+            "name": f"SNXLinux v{__version__}",
+            "html_url": f"https://github.com/fsconrado/snxlinux/releases/tag/v{__version__}",
+            "body": "Up to date",
+        },
+        "repos/fsconrado/snxlinux/security-advisories": [],
+        "api.osv.dev/v1/query": {"vulns": []},
+    }
+
+    def spy_http(method: str, url: str, _payload=None):
+        spy_calls.append((method, url))
+        for pattern, data in responses.items():
+            if pattern in url:
+                return data
+        return {}
+
+    sanitizer = LogSanitizer()
+    backend = MockVPNBackend(log_sanitizer=sanitizer, connect_delay=0.01)
+    settings_repo = SettingsRepository(tmp_path / "settings.json")
+    settings_repo.save(AppSettings(language="pt-BR", security_monitor_enabled=False))
+
+    monitor = SecurityMonitorService(
+        http_client=spy_http,
+        update_manager=SecurityUpdateManager(backup_root=tmp_path / "backups"),
+    )
+    store = VPNStore(
+        profile_repo=ProfileRepository(tmp_path / "profiles.json"),
+        settings_repo=settings_repo,
+        credential_store=InMemoryCredentialStore(),
+        log_sanitizer=sanitizer,
+        backend=backend,
+        config_generator=SnxConfigGenerator(tmp_path / "snx-rs"),
+        autostart_dir=tmp_path / "autostart",
+        security_monitor=monitor,
+        security_update_manager=monitor.update_manager,
+    )
+    store.diagnostics = SystemDiagnostics(
+        snxctl_found=True,
+        snxctl_version="snxctl 6.7.0",
+        snx_rs_found=True,
+        daemon_running=True,
+    )
+    p1 = store.create_profile("Matriz", "vpn.matriz.local")
+    p1.username = "alice"
+    store.update_profile(p1, password="secret")
+
+    runner = AsyncLoopRunner()
+    bridge = QtStoreBridge(store)
+    win = MainWindow(store=store, bridge=bridge, loop_runner=runner)
+    tray = TrayController(
+        on_toggle_window=win.toggle_visibility,
+        on_open_window=win.show_and_focus,
+        on_open_logs=win.focus_logs,
+        on_open_settings=win.open_settings_dialog,
+        on_connect_profile=win.connect_profile_by_id,
+        on_disconnect=win.disconnect_vpn,
+        on_reconnect=win.reconnect_vpn,
+        on_quit=lambda: None,
+    )
+    win.ui_language_changed.connect(lambda _lang: tray.retranslate_ui())
+    bridge.state_changed.connect(tray.update_state)
+    tray.update_profiles(store.profiles, store.selected_profile_id)
+    tray.update_state(store.state)
+    app.processEvents()
+
+    shield_buttons = [
+        win._hero_view.security_btn,
+        win._cards_view.security_btn,
+        win._compact_tabs_view.security_btn,
+        win._compact_security_btn,
+        win._expanded_security_btn,
+    ]
+    dlg = None
+
+    try:
+        # 1. Opt-in desabilitado por padrão: escudos ocultos e 0 chamadas de rede
+        assert spy_calls == []
+        for btn in shield_buttons:
+            assert btn.isHidden() is True
+
+        # 2. Habilita monitoramento e dispara verificação isolada
+        win._toggle_security_monitor_live(True, 24)
+        win._trigger_security_check()
+        _wait_until(
+            app,
+            lambda: store.security_report.checked_at is not None
+            and win._hero_view.security_btn.alert_count >= 1
+            and not win._hero_view.security_btn.isHidden(),
+        )
+
+        # Todos os 4 layouts + modo expandido exibem apenas o escudo discreto com contagem,
+        # sem banner invasivo vermelho na tela principal.
+        for btn in shield_buttons:
+            assert btn.isHidden() is False
+            assert btn.alert_count >= 1
+        assert win._diagnostics_banner.isHidden() is True
+
+        # 3. Aba Segurança no SettingsDialog: alertas, ignorar e restaurar ignorados
+        dlg = SettingsDialog(
+            settings=store.settings,
+            on_test_snxctl=lambda _p, _cb: None,
+            initial_tab=SettingsDialog.TAB_SECURITY,
+            parent=win,
+            on_language_changed=win._preview_language_change,
+            security_report=store.security_report,
+            on_check_security=win._trigger_security_check,
+            on_toggle_security_monitor=win._toggle_security_monitor_live,
+            on_ignore_security_alert=store.ignore_security_alert,
+            on_restore_ignored_alerts=store.restore_ignored_security_alerts,
+        )
+        assert dlg.tab_widget.currentIndex() == SettingsDialog.TAB_SECURITY
+        assert dlg._security_alerts_layout.count() >= 1
+        assert dlg._security_restore_btn.isEnabled() is False
+
+        ignore_buttons = [
+            btn
+            for btn in dlg.findChildren(QPushButton)
+            if btn.text() == TRANSLATIONS["pt-BR"]["settings.security.ignore"]
+        ]
+        assert len(ignore_buttons) >= 1
+        ignore_buttons[0].click()
+        _wait_until(app, lambda: win._hero_view.security_btn.alert_count == 0)
+        assert dlg._security_restore_btn.isEnabled() is True
+        assert "(1)" in dlg._security_restore_btn.text()
+
+        dlg._security_restore_btn.click()
+        _wait_until(app, lambda: win._hero_view.security_btn.alert_count >= 1)
+        assert dlg._security_restore_btn.isEnabled() is False
+
+        # 4. Troca de idioma ao vivo (sem reiniciar) via seletor no SettingsDialog e VPNStore
+        en_idx = dlg._language_combo.findData("en")
+        assert en_idx >= 0
+        dlg._language_combo.setCurrentIndex(en_idx)
+        app.processEvents()
+
+        assert win._compact_visual_btn.text() == TRANSLATIONS["en"]["ui.visual_btn"]
+        assert win._hero_view.status_label.text() == TRANSLATIONS["en"]["status.disconnected"]
+        assert win._status_card._action_btn.text() == TRANSLATIONS["en"]["action.connect"]
+        assert win._editor._header_title.text() == TRANSLATIONS["en"]["editor.title"]
+        assert win._log_panel._title_lbl.text() == TRANSLATIONS["en"]["logs.title"]
+        assert tray._settings_action.text() == TRANSLATIONS["en"]["nav.settings"]
+        assert dlg.tab_widget.tabText(SettingsDialog.TAB_SECURITY) == TRANSLATIONS["en"]["settings.tab.security"]
+
+        # Alterna também para Japonês e depois volta para pt-BR pelo store
+        store.set_language("ja")
+        app.processEvents()
+        assert win._status_card._action_btn.text() == TRANSLATIONS["ja"]["action.connect"]
+        assert win._hero_view.status_label.text() == TRANSLATIONS["ja"]["status.disconnected"]
+        assert tray._open_action.text() == TRANSLATIONS["ja"]["tray.open_window"]
+
+        store.set_language("pt-BR")
+        app.processEvents()
+        assert win._status_card._action_btn.text() == TRANSLATIONS["pt-BR"]["action.connect"]
+
+        # Desativar monitoramento oculta novamente os escudos
+        win._toggle_security_monitor_live(False, 24)
+        app.processEvents()
+        for btn in shield_buttons:
+            assert btn.isHidden() is True
+    finally:
+        if dlg is not None:
+            dlg.close()
+        win.allow_quit()
+        bridge.detach()
+        win.close()
+        runner.shutdown()
+        set_language(prev_lang)

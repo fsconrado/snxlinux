@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from snxlinux.core.i18n import t, translate_status
 from snxlinux.core.models import ConnectionState, ConnectionStatus, VPNProfile
 from snxlinux.ui.tray_controller import format_duration
 
@@ -55,27 +56,27 @@ class StatusCardWidget(QFrame):
         self._dot.setStyleSheet("color: #EF4444; font-size: 16px;")
         badge_row.addWidget(self._dot)
 
-        self._status_title = QLabel("Desconectado")
+        self._status_title = QLabel(t("status.disconnected"))
         self._status_title.setObjectName("StatusTitle")
         badge_row.addWidget(self._status_title)
         badge_row.addStretch(1)
         status_col.addLayout(badge_row)
 
-        self._subtitle = QLabel("Selecione ou crie um perfil para conectar.")
+        self._subtitle = QLabel(t("classic.status_select_hint"))
         self._subtitle.setObjectName("MutedText")
         self._subtitle.setWordWrap(True)
         status_col.addWidget(self._subtitle)
 
         top_row.addLayout(status_col, 1)
 
-        self._reconnect_btn = QPushButton("↻ Reconectar")
+        self._reconnect_btn = QPushButton(f"↻ {t('action.reconnect')}")
         self._reconnect_btn.setObjectName("ReconnectButton")
-        self._reconnect_btn.setToolTip("Desconectar e conectar novamente a esta VPN")
+        self._reconnect_btn.setToolTip(t("action.reconnect_tooltip"))
         self._reconnect_btn.setVisible(False)
         self._reconnect_btn.clicked.connect(self._handle_reconnect)
         top_row.addWidget(self._reconnect_btn)
 
-        self._action_btn = QPushButton("Conectar")
+        self._action_btn = QPushButton(t("action.connect"))
         self._action_btn.setObjectName("ConnectButton")
         self._action_btn.setMinimumWidth(160)
         self._action_btn.clicked.connect(self._handle_action)
@@ -88,11 +89,11 @@ class StatusCardWidget(QFrame):
         metrics.setHorizontalSpacing(12)
         metrics.setVerticalSpacing(4)
 
-        self._gateway_val = self._add_metric(metrics, 0, "Gateway")
-        self._ip_val = self._add_metric(metrics, 1, "IP Atribuído")
-        self._iface_val = self._add_metric(metrics, 2, "Interface")
-        self._latency_val = self._add_metric(metrics, 3, "Latência")
-        self._timer_val = self._add_metric(metrics, 4, "Duração")
+        self._gateway_title, self._gateway_val = self._add_metric(metrics, 0, t("metrics.gateway"))
+        self._ip_title, self._ip_val = self._add_metric(metrics, 1, t("metrics.assigned_ip"))
+        self._iface_title, self._iface_val = self._add_metric(metrics, 2, t("metrics.interface"))
+        self._latency_title, self._latency_val = self._add_metric(metrics, 3, t("metrics.latency"))
+        self._timer_title, self._timer_val = self._add_metric(metrics, 4, t("metrics.duration"))
 
         root.addLayout(metrics)
 
@@ -110,14 +111,24 @@ class StatusCardWidget(QFrame):
         self.update_view(self._state, self._selected_profile)
 
     @staticmethod
-    def _add_metric(grid: QGridLayout, col: int, title: str) -> QLabel:
+    def _add_metric(grid: QGridLayout, col: int, title: str) -> tuple[QLabel, QLabel]:
         t_lbl = QLabel(title)
         t_lbl.setObjectName("MetricTitle")
         v_lbl = QLabel("—")
         v_lbl.setObjectName("MetricValue")
         grid.addWidget(t_lbl, 0, col)
         grid.addWidget(v_lbl, 1, col)
-        return v_lbl
+        return t_lbl, v_lbl
+
+    def retranslate_ui(self) -> None:
+        self._gateway_title.setText(t("metrics.gateway"))
+        self._ip_title.setText(t("metrics.assigned_ip"))
+        self._iface_title.setText(t("metrics.interface"))
+        self._latency_title.setText(t("metrics.latency"))
+        self._timer_title.setText(t("metrics.duration"))
+        self._reconnect_btn.setText(f"↻ {t('action.reconnect')}")
+        self._reconnect_btn.setToolTip(t("action.reconnect_tooltip"))
+        self.update_view(self._state, self._selected_profile)
 
     def update_view(
         self,
@@ -130,15 +141,15 @@ class StatusCardWidget(QFrame):
         status = state.status
         if status == ConnectionStatus.CONNECTED:
             self._dot.setStyleSheet("color: #22C55E; font-size: 16px;")
-            self._status_title.setText("Conectado")
-            self._action_btn.setText("Desconectar")
+            self._status_title.setText(translate_status(state, detailed=True))
+            self._action_btn.setText(t("action.disconnect"))
             self._action_btn.setObjectName("DisconnectButton")
             self._action_btn.setEnabled(True)
             self._alert_box.setVisible(False)
         elif status == ConnectionStatus.DEGRADED:
             self._dot.setStyleSheet("color: #F59E0B; font-size: 16px;")
-            self._status_title.setText("Conectado (Degradado)")
-            self._action_btn.setText("Desconectar")
+            self._status_title.setText(translate_status(state, detailed=True))
+            self._action_btn.setText(t("action.disconnect"))
             self._action_btn.setObjectName("DisconnectButton")
             self._action_btn.setEnabled(True)
             self._alert_box.setObjectName("AlertWarning")
@@ -153,25 +164,25 @@ class StatusCardWidget(QFrame):
             ConnectionStatus.DISCONNECTING,
         ):
             self._dot.setStyleSheet("color: #F59E0B; font-size: 16px;")
-            self._status_title.setText(state.status_message)
+            self._status_title.setText(translate_status(state, detailed=True))
             self._action_btn.setText(
-                "Desconectando..."
+                t("status.disconnecting")
                 if status == ConnectionStatus.DISCONNECTING
-                else "Cancelar"
+                else t("common.cancel")
             )
             self._action_btn.setObjectName("BusyButton")
             self._action_btn.setEnabled(status != ConnectionStatus.DISCONNECTING)
             self._alert_box.setVisible(False)
         elif status == ConnectionStatus.ERROR:
             self._dot.setStyleSheet("color: #EF4444; font-size: 16px;")
-            self._status_title.setText("Erro na Conexão")
-            self._action_btn.setText("Conectar")
+            self._status_title.setText(translate_status(state, detailed=True))
+            self._action_btn.setText(t("action.connect"))
             self._action_btn.setObjectName("ConnectButton")
             self._action_btn.setEnabled(selected_profile is not None)
             if state.error:
                 msg = f"<b>{state.error.title}:</b> {state.error.message}"
                 if state.error.suggestion:
-                    msg += f"<br><i>Sugestão: {state.error.suggestion}</i>"
+                    msg += f"<br><i>{t('banner.suggestion', suggestion=state.error.suggestion)}</i>"
                 self._alert_box.setText(msg)
                 self._alert_box.setObjectName("AlertError")
                 self._alert_box.style().unpolish(self._alert_box)
@@ -181,8 +192,8 @@ class StatusCardWidget(QFrame):
                 self._alert_box.setVisible(False)
         else:
             self._dot.setStyleSheet("color: #EF4444; font-size: 16px;")
-            self._status_title.setText("Desconectado")
-            self._action_btn.setText("Conectar")
+            self._status_title.setText(translate_status(state, detailed=True))
+            self._action_btn.setText(t("action.connect"))
             self._action_btn.setObjectName("ConnectButton")
             self._action_btn.setEnabled(selected_profile is not None)
             self._alert_box.setVisible(False)
@@ -197,9 +208,9 @@ class StatusCardWidget(QFrame):
 
         if state.session is not None and state.is_active_tunnel:
             s = state.session
-            self._subtitle.setText(f"Perfil ativo: {s.profile_name}")
+            self._subtitle.setText(t("classic.status_active_profile", name=s.profile_name))
             self._gateway_val.setText(s.gateway_address or "—")
-            self._ip_val.setText(s.assigned_ip or "Obtendo...")
+            self._ip_val.setText(s.assigned_ip or t("status.obtaining_ip"))
             self._iface_val.setText(s.interface_name or "—")
             self._latency_val.setText(
                 f"{s.latency_ms:.1f} ms" if s.latency_ms is not None else "—"
@@ -210,10 +221,12 @@ class StatusCardWidget(QFrame):
         else:
             self._timer.stop()
             if selected_profile is not None:
-                self._subtitle.setText(f"Perfil selecionado: {selected_profile.name}")
+                self._subtitle.setText(
+                    t("classic.status_selected_profile", name=selected_profile.name)
+                )
                 self._gateway_val.setText(selected_profile.server_address or "—")
             else:
-                self._subtitle.setText("Selecione ou crie um perfil para conectar.")
+                self._subtitle.setText(t("classic.status_select_hint"))
                 self._gateway_val.setText("—")
             self._ip_val.setText("—")
             self._iface_val.setText("—")
