@@ -106,6 +106,7 @@ def main() -> int:
         on_open_settings=window.open_settings_dialog,
         on_connect_profile=window.connect_profile_by_id,
         on_disconnect=window.disconnect_vpn,
+        on_reconnect=window.reconnect_vpn,
         on_quit=handle_quit,
         on_select_layout=store.set_ui_layout,
         on_select_theme=store.set_ui_theme,

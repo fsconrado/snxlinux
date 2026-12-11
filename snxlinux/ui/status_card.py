@@ -26,12 +26,14 @@ class StatusCardWidget(QFrame):
         self,
         on_connect_clicked: Callable[[], None],
         on_disconnect_clicked: Callable[[], None],
+        on_reconnect_clicked: Optional[Callable[[], None]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("StatusCard")
         self._on_connect = on_connect_clicked
         self._on_disconnect = on_disconnect_clicked
+        self._on_reconnect = on_reconnect_clicked
 
         self._state = ConnectionState.disconnected()
         self._selected_profile: Optional[VPNProfile] = None
@@ -65,6 +67,13 @@ class StatusCardWidget(QFrame):
         status_col.addWidget(self._subtitle)
 
         top_row.addLayout(status_col, 1)
+
+        self._reconnect_btn = QPushButton("↻ Reconectar")
+        self._reconnect_btn.setObjectName("ReconnectButton")
+        self._reconnect_btn.setToolTip("Desconectar e conectar novamente a esta VPN")
+        self._reconnect_btn.setVisible(False)
+        self._reconnect_btn.clicked.connect(self._handle_reconnect)
+        top_row.addWidget(self._reconnect_btn)
 
         self._action_btn = QPushButton("Conectar")
         self._action_btn.setObjectName("ConnectButton")
@@ -182,6 +191,10 @@ class StatusCardWidget(QFrame):
         self._action_btn.style().unpolish(self._action_btn)
         self._action_btn.style().polish(self._action_btn)
 
+        show_reconnect = state.is_active_tunnel
+        self._reconnect_btn.setVisible(show_reconnect)
+        self._reconnect_btn.setEnabled(show_reconnect and self._on_reconnect is not None)
+
         if state.session is not None and state.is_active_tunnel:
             s = state.session
             self._subtitle.setText(f"Perfil ativo: {s.profile_name}")
@@ -216,3 +229,7 @@ class StatusCardWidget(QFrame):
             self._on_disconnect()
         else:
             self._on_connect()
+
+    def _handle_reconnect(self) -> None:
+        if self._on_reconnect is not None and self._state.is_active_tunnel:
+            self._on_reconnect()

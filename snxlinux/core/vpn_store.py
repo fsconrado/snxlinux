@@ -124,6 +124,8 @@ class VPNStore:
         self._active_password_override: Optional[str] = None
         self._mfa_future: Optional[asyncio.Future[Optional[str]]] = None
         self._manual_disconnect = False
+        self._manual_reconnecting: bool = False
+        self._manual_reconnect_delay: float = 0.5
         self._reconnecting_task: Optional[asyncio.Task[None]] = None
         self._reconnect_wakeup_event = asyncio.Event()
         self._reconnect_retry_delay: float = 1.5
@@ -579,6 +581,58 @@ class VPNStore:
         self._set_state(ConnectionState.disconnected())
         if was_active:
             self._notify("SNXLinux — VPN Desconectada", "O túnel VPN foi encerrado.")
+
+    async def reconnect(
+        self,
+        profile: Optional[VPNProfile | UUID] = None,
+        password_override: Optional[str] = None,
+    ) -> None:
+        """Desconecta uma sessão ativa e inicia uma nova conexão limpa ao perfil alvo."""
+        if self.state.is_busy or self._manual_reconnecting:
+            return
+
+        if isinstance(profile, VPNProfile):
+            target_profile = self.get_profile(profile.id) or profile
+        elif isinstance(profile, UUID):
+            target_profile = self.get_profile(profile)
+        else:
+            candidate_id = (
+                self.state.session.profile_id
+                if self.state.session is not None
+                else None
+            ) or self._active_profile_id or self.selected_profile_id
+            target_profile = self.get_profile(candidate_id)
+
+        if target_profile is None:
+            return
+
+        effective_password = password_override
+        if effective_password is None and self._active_profile_id == target_profile.id:
+            effective_password = self._active_password_override
+
+        self._manual_reconnecting = True
+        try:
+            self.append_log(
+                LogLevel.INFO,
+                "VPN",
+                f"Reconectando manualmente a {target_profile.name}...",
+            )
+            if self.state.is_active_tunnel:
+                await self.disconnect()
+                if self.state.status != ConnectionStatus.DISCONNECTED:
+                    self.append_log(
+                        LogLevel.WARNING,
+                        "VPN",
+                        "Não foi possível confirmar a desconexão antes de reconectar.",
+                    )
+                    return
+                if self._manual_reconnect_delay > 0:
+                    await asyncio.sleep(self._manual_reconnect_delay)
+
+            self._reconnect_wakeup_event.clear()
+            await self.connect(target_profile.id, password_override=effective_password)
+        finally:
+            self._manual_reconnecting = False
 
     async def _handle_monitor_healthy(self, session: ActiveSessionInfo) -> None:
         if self._manual_disconnect:

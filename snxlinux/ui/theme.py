@@ -568,6 +568,25 @@ QPushButton#DisconnectButton:hover {{
     background-color: #B91C1C;
 }}
 
+QPushButton#ReconnectButton {{
+    background-color: {p['btn_bg']};
+    border-color: {p['border']};
+    color: {p['fg']};
+    font-size: 13px;
+    font-weight: 700;
+    padding: 10px 16px;
+    border-radius: 9px;
+}}
+
+QPushButton#ReconnectButton:hover {{
+    background-color: {p['hover_bg']};
+    border-color: {p['border_strong']};
+}}
+
+QPushButton#ReconnectButton:pressed {{
+    background-color: {p['pressed_bg']};
+}}
+
 QPushButton#BusyButton {{
     background-color: #D97706;
     border-color: #F59E0B;

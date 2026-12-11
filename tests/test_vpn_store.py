@@ -14,6 +14,7 @@ from snxlinux.core.models import (
     AuthMethod,
     ConnectionState,
     ConnectionStatus,
+    LogLevel,
 )
 from snxlinux.core.network_inspector import NetworkInterfaceInspector
 from snxlinux.core.profile_repository import ProfileRepository, SettingsRepository
@@ -244,4 +245,79 @@ async def test_persistent_auto_reconnect_continues_after_three_failures(
         await asyncio.sleep(0.01)
 
     assert store.state.status == ConnectionStatus.CONNECTED
+    await store.disconnect()
+
+
+async def test_manual_reconnect_disconnects_and_connects_again(tmp_path: Path) -> None:
+    store, _backend, _creds = _build_test_store(tmp_path)
+    store._manual_reconnect_delay = 0.02
+
+    profile = store.create_profile("Corp", "vpn.corp.local")
+    profile.username = "alice"
+    store.update_profile(profile, password="MySecretPassword")
+
+    await store.connect(profile.id)
+    assert store.state.status == ConnectionStatus.CONNECTED
+    first_session = store.state.session
+    assert first_session is not None
+
+    # Acompanha transições a partir da conexão inicial estabelecida
+    statuses: list[ConnectionStatus] = []
+    store.add_listener(
+        lambda evt, payload: statuses.append(payload.status)
+        if evt == "state_changed" and isinstance(payload, ConnectionState)
+        else None
+    )
+
+    await store.reconnect()
+
+    deduped = [s for idx, s in enumerate(statuses) if idx == 0 or s != statuses[idx - 1]]
+    assert deduped == [
+        ConnectionStatus.DISCONNECTING,
+        ConnectionStatus.DISCONNECTED,
+        ConnectionStatus.CONNECTING,
+        ConnectionStatus.CONNECTED,
+    ]
+    assert store.state.status == ConnectionStatus.CONNECTED
+    second_session = store.state.session
+    assert second_session is not None
+    assert second_session is not first_session
+    assert second_session.profile_id == profile.id
+    assert second_session.connected_at > first_session.connected_at
+    assert store.state.reconnect_attempt == 0
+    assert any(
+        entry.level == LogLevel.INFO
+        and entry.message == "Reconectando manualmente a Corp..."
+        for entry in store.logs
+    )
+
+    # Também funciona quando o túnel está DEGRADED
+    store._set_state(ConnectionState.degraded(second_session, "Latência alta"))
+    assert store.state.status == ConnectionStatus.DEGRADED
+    await store.reconnect()
+    assert store.state.status == ConnectionStatus.CONNECTED
+    third_session = store.state.session
+    assert third_session is not None
+    assert third_session is not second_session
+    assert third_session.connected_at > second_session.connected_at
+
+    # Ignora clique quando o estado está ocupado
+    manual_logs_before = sum(
+        1 for entry in store.logs if "Reconectando manualmente" in entry.message
+    )
+    for busy_state in (
+        ConnectionState.connecting("Conectando..."),
+        ConnectionState.awaiting_mfa("Token:"),
+        ConnectionState.reconnecting(1, 3),
+        ConnectionState.disconnecting(),
+    ):
+        store._set_state(busy_state)
+        await store.reconnect()
+        assert store.state == busy_state
+    manual_logs_after = sum(
+        1 for entry in store.logs if "Reconectando manualmente" in entry.message
+    )
+    assert manual_logs_after == manual_logs_before
+
+    store._set_state(ConnectionState.connected(third_session))
     await store.disconnect()

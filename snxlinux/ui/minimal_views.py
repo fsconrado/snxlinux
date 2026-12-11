@@ -369,6 +369,7 @@ class ProfileToggleCard(QFrame):
         on_edit: Callable[[UUID], None],
         on_duplicate: Callable[[UUID], None],
         on_delete: Callable[[UUID], None],
+        on_reconnect: Optional[Callable[[UUID], None]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
@@ -378,7 +379,9 @@ class ProfileToggleCard(QFrame):
         self._on_edit = on_edit
         self._on_duplicate = on_duplicate
         self._on_delete = on_delete
+        self._on_reconnect = on_reconnect
         self._is_active_or_busy = False
+        self._is_active = False
 
         self.setObjectName("ProfileCard")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -400,6 +403,14 @@ class ProfileToggleCard(QFrame):
         self.host_label.setObjectName("ProfileCardHost")
         text_col.addWidget(self.host_label)
         top_row.addLayout(text_col, 1)
+
+        self.reconnect_btn = QPushButton("↻")
+        self.reconnect_btn.setObjectName("IconToolButton")
+        self.reconnect_btn.setFixedSize(28, 28)
+        self.reconnect_btn.setToolTip("Reconectar este perfil")
+        self.reconnect_btn.setVisible(False)
+        self.reconnect_btn.clicked.connect(self._handle_reconnect)
+        top_row.addWidget(self.reconnect_btn)
 
         self.edit_btn = QPushButton("✎")
         self.edit_btn.setObjectName("IconToolButton")
@@ -468,6 +479,9 @@ class ProfileToggleCard(QFrame):
         self.host_label.setText(host_text)
         self.toggle_switch.setAccessibleName(f"Conectar {profile.name}")
         self._is_active_or_busy = is_active or is_busy
+        self._is_active = is_active
+        self.reconnect_btn.setVisible(is_active)
+        self.reconnect_btn.setEnabled(is_active and self._on_reconnect is not None)
 
         if is_active:
             _repolish(self, "ProfileCardActive")
@@ -497,7 +511,11 @@ class ProfileToggleCard(QFrame):
             self._on_select(self.profile_id)
         super().mousePressEvent(event)
 
-    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+    def _handle_reconnect(self) -> None:
+        if self._on_reconnect is not None and self._is_active:
+            self._on_reconnect(self.profile_id)
+
+    def _build_context_menu(self) -> QMenu:
         menu = QMenu(self)
         toggle_act = QAction(
             "Desconectar" if self._is_active_or_busy else "Conectar",
@@ -505,6 +523,11 @@ class ProfileToggleCard(QFrame):
         )
         toggle_act.triggered.connect(lambda: self._on_toggle(self.profile_id))
         menu.addAction(toggle_act)
+
+        if self._is_active and self._on_reconnect is not None:
+            reconnect_act = QAction("Reconectar", menu)
+            reconnect_act.triggered.connect(self._handle_reconnect)
+            menu.addAction(reconnect_act)
 
         edit_act = QAction("Editar Perfil", menu)
         edit_act.triggered.connect(lambda: self._on_edit(self.profile_id))
@@ -518,8 +541,10 @@ class ProfileToggleCard(QFrame):
         del_act = QAction("Excluir", menu)
         del_act.triggered.connect(lambda: self._on_delete(self.profile_id))
         menu.addAction(del_act)
+        return menu
 
-        menu.exec(event.globalPos())
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        self._build_context_menu().exec(event.globalPos())
 
 
 class ProfileCardsView(QWidget):
@@ -537,6 +562,7 @@ class ProfileCardsView(QWidget):
         on_open_settings: Callable[[], None],
         on_open_about: Callable[[], None],
         on_open_appearance: Optional[Callable[[QWidget], None]] = None,
+        on_reconnect_profile: Optional[Callable[[UUID], None]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
@@ -545,6 +571,7 @@ class ProfileCardsView(QWidget):
         self._on_edit_profile = on_edit_profile
         self._on_duplicate_profile = on_duplicate_profile
         self._on_delete_profile = on_delete_profile
+        self._on_reconnect_profile = on_reconnect_profile
         self._cards: dict[UUID, ProfileToggleCard] = {}
         self._card_order: list[UUID] = []
         self._state = ConnectionState.disconnected()
@@ -755,6 +782,7 @@ class ProfileCardsView(QWidget):
                 on_edit=self._on_edit_profile,
                 on_duplicate=self._on_duplicate_profile,
                 on_delete=self._on_delete_profile,
+                on_reconnect=self._on_reconnect_profile,
             )
             card.set_dark_mode(self._is_dark)
             self._cards[profile.id] = card
@@ -782,10 +810,12 @@ class HeroRingView(QWidget):
         on_open_settings: Callable[[], None],
         on_open_about: Callable[[], None],
         on_open_appearance: Optional[Callable[[QWidget], None]] = None,
+        on_reconnect: Optional[Callable[[], None]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
         self._on_profile_changed = on_profile_changed
+        self._on_reconnect = on_reconnect
         self._state = ConnectionState.disconnected()
 
         root = QVBoxLayout(self)
@@ -880,6 +910,13 @@ class HeroRingView(QWidget):
 
         center.addWidget(pill)
 
+        self.reconnect_btn = QPushButton("↻ Reconectar")
+        self.reconnect_btn.setObjectName("CompactChipButton")
+        self.reconnect_btn.setToolTip("Desconectar e conectar novamente a esta VPN")
+        self.reconnect_btn.setVisible(False)
+        self.reconnect_btn.clicked.connect(self._handle_reconnect)
+        center.addWidget(self.reconnect_btn, 0, Qt.AlignmentFlag.AlignCenter)
+
         self.alert_label = QLabel("")
         self.alert_label.setObjectName("AlertError")
         self.alert_label.setWordWrap(True)
@@ -951,6 +988,10 @@ class HeroRingView(QWidget):
         if raw_id:
             self._on_profile_changed(UUID(str(raw_id)))
 
+    def _handle_reconnect(self) -> None:
+        if self._on_reconnect is not None and self._state.is_active_tunnel:
+            self._on_reconnect()
+
     def update_view(
         self,
         profiles: list[VPNProfile],
@@ -963,6 +1004,10 @@ class HeroRingView(QWidget):
         self.shield_badge.set_connection_state(state)
         _rebuild_profile_combo(self.profile_combo, profiles, selected_id, active_id)
         _apply_alert_banner(self.alert_label, state)
+        self.reconnect_btn.setVisible(state.is_active_tunnel)
+        self.reconnect_btn.setEnabled(
+            state.is_active_tunnel and self._on_reconnect is not None
+        )
 
         status = state.status
         if status == ConnectionStatus.CONNECTED:
@@ -1026,11 +1071,13 @@ class CompactTabsView(QWidget):
         on_open_about: Callable[[], None],
         on_drawer_toggled: Callable[[bool], None],
         on_open_appearance: Optional[Callable[[QWidget], None]] = None,
+        on_reconnect: Optional[Callable[[], None]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
         self._on_profile_changed = on_profile_changed
         self._on_drawer_toggled = on_drawer_toggled
+        self._on_reconnect = on_reconnect
         self._state = ConnectionState.disconnected()
         self._drawer_expanded = False
 
@@ -1072,6 +1119,14 @@ class CompactTabsView(QWidget):
         self.mini_status_label.setObjectName("ProfileCardHost")
         mid_col.addWidget(self.mini_status_label)
         h_layout.addLayout(mid_col, 1)
+
+        self.reconnect_btn = QPushButton("↻")
+        self.reconnect_btn.setObjectName("IconToolButton")
+        self.reconnect_btn.setFixedSize(28, 28)
+        self.reconnect_btn.setToolTip("Reconectar VPN")
+        self.reconnect_btn.setVisible(False)
+        self.reconnect_btn.clicked.connect(self._handle_reconnect)
+        h_layout.addWidget(self.reconnect_btn)
 
         self.toggle_switch = ToggleSwitch(width=54, height=28)
         self.toggle_switch.setToolTip("Conectar / Desconectar VPN")
@@ -1245,6 +1300,10 @@ class CompactTabsView(QWidget):
         if raw_id:
             self._on_profile_changed(UUID(str(raw_id)))
 
+    def _handle_reconnect(self) -> None:
+        if self._on_reconnect is not None and self._state.is_active_tunnel:
+            self._on_reconnect()
+
     def update_view(
         self,
         profiles: list[VPNProfile],
@@ -1257,6 +1316,10 @@ class CompactTabsView(QWidget):
         self.shield_badge.set_connection_state(state)
         _rebuild_profile_combo(self.profile_combo, profiles, selected_id, active_id)
         _apply_alert_banner(self.alert_label, state)
+        self.reconnect_btn.setVisible(state.is_active_tunnel)
+        self.reconnect_btn.setEnabled(
+            state.is_active_tunnel and self._on_reconnect is not None
+        )
         self._alert_container.setVisible(not self.alert_label.isHidden())
 
         has_sel = selected_profile is not None

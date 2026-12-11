@@ -194,6 +194,7 @@ class MainWindow(QMainWindow):
             on_open_settings=lambda: self.open_settings_dialog(0),
             on_open_about=lambda: self.open_settings_dialog(2),
             on_open_appearance=self.open_appearance_menu,
+            on_reconnect_profile=self.reconnect_profile_by_id,
         )
         self._hero_view = HeroRingView(
             on_profile_changed=self._select_profile_by_id,
@@ -206,6 +207,7 @@ class MainWindow(QMainWindow):
             on_open_settings=lambda: self.open_settings_dialog(0),
             on_open_about=lambda: self.open_settings_dialog(2),
             on_open_appearance=self.open_appearance_menu,
+            on_reconnect=self.reconnect_vpn,
         )
         self._compact_tabs_view = CompactTabsView(
             on_profile_changed=self._select_profile_by_id,
@@ -217,6 +219,7 @@ class MainWindow(QMainWindow):
             on_open_about=lambda: self.open_settings_dialog(2),
             on_drawer_toggled=self._on_compact_drawer_toggled,
             on_open_appearance=self.open_appearance_menu,
+            on_reconnect=self.reconnect_vpn,
         )
         self._subview_page = self._build_subview_page()
 
@@ -381,6 +384,7 @@ class MainWindow(QMainWindow):
         self._status_card = StatusCardWidget(
             on_connect_clicked=self._handle_connect_clicked,
             on_disconnect_clicked=self._handle_disconnect_clicked,
+            on_reconnect_clicked=self.reconnect_vpn,
         )
         right_layout.addWidget(self._status_card)
 
@@ -756,6 +760,28 @@ class MainWindow(QMainWindow):
     def disconnect_vpn(self) -> None:
         self._loop_runner.submit(self._store.disconnect())
 
+    def reconnect_vpn(self) -> None:
+        active_id = self._store.active_profile_id or self._store.selected_profile_id
+        password_override = (
+            self._editor.current_password()
+            if active_id is not None and self._loaded_profile_id == active_id
+            else None
+        )
+        self._loop_runner.submit(
+            self._store.reconnect(password_override=password_override)
+        )
+
+    def reconnect_profile_by_id(self, profile_id: UUID) -> None:
+        self._store.select_profile(profile_id)
+        password_override = (
+            self._editor.current_password()
+            if self._loaded_profile_id == profile_id
+            else None
+        )
+        self._loop_runner.submit(
+            self._store.reconnect(profile_id, password_override=password_override)
+        )
+
     # ==================== HANDLERS DE PERFIS, CONEXÃO & EDITOR ====================
 
     def _select_profile_by_id(self, profile_id: UUID) -> None:
@@ -830,6 +856,11 @@ class MainWindow(QMainWindow):
         connect_act = QAction("Conectar", menu)
         connect_act.triggered.connect(lambda: self.connect_profile_by_id(pid))
         menu.addAction(connect_act)
+
+        if self._store.active_profile_id == pid and self._store.state.is_active_tunnel:
+            reconnect_act = QAction("Reconectar", menu)
+            reconnect_act.triggered.connect(lambda: self.reconnect_profile_by_id(pid))
+            menu.addAction(reconnect_act)
 
         dup_act = QAction("Duplicar", menu)
         dup_act.triggered.connect(lambda: self._store.duplicate_profile(pid))

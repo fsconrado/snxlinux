@@ -45,6 +45,7 @@ class TrayController(QObject):
         on_quit: Callable[[], None],
         on_select_layout: Optional[Callable[[UILayoutMode], None]] = None,
         on_select_theme: Optional[Callable[[UITheme], None]] = None,
+        on_reconnect: Optional[Callable[[], None]] = None,
         parent: Optional[QObject] = None,
     ) -> None:
         super().__init__(parent)
@@ -54,6 +55,7 @@ class TrayController(QObject):
         self._on_open_settings = on_open_settings
         self._on_connect_profile = on_connect_profile
         self._on_disconnect = on_disconnect
+        self._on_reconnect = on_reconnect
         self._on_quit = on_quit
         self._on_select_layout = on_select_layout
         self._on_select_theme = on_select_theme
@@ -72,6 +74,10 @@ class TrayController(QObject):
         self._details_action = QAction("", self._menu)
         self._details_action.setEnabled(False)
         self._details_action.setVisible(False)
+
+        self._reconnect_action = QAction("Reconectar", self._menu)
+        self._reconnect_action.setVisible(False)
+        self._reconnect_action.triggered.connect(self._handle_reconnect_action)
 
         self._primary_action = QAction("Conectar", self._menu)
         self._primary_action.triggered.connect(self._handle_primary_action)
@@ -96,6 +102,7 @@ class TrayController(QObject):
         self._menu.addAction(self._header_action)
         self._menu.addAction(self._details_action)
         self._menu.addSeparator()
+        self._menu.addAction(self._reconnect_action)
         self._menu.addAction(self._primary_action)
         self._menu.addMenu(self._profiles_menu)
         self._menu.addSeparator()
@@ -223,6 +230,10 @@ class TrayController(QObject):
             self._profiles_menu.addAction(action)
 
     def _refresh_primary_action(self) -> None:
+        can_reconnect = self._state.is_active_tunnel and self._on_reconnect is not None
+        self._reconnect_action.setVisible(self._state.is_active_tunnel)
+        self._reconnect_action.setEnabled(can_reconnect)
+
         if self._state.is_active_tunnel or self._state.status in (
             ConnectionStatus.CONNECTING,
             ConnectionStatus.AWAITING_MFA,
@@ -281,6 +292,10 @@ class TrayController(QObject):
         target = self._selected_profile()
         if target is not None:
             self._on_connect_profile(target.id)
+
+    def _handle_reconnect_action(self) -> None:
+        if self._on_reconnect is not None and self._state.is_active_tunnel:
+            self._on_reconnect()
 
     def _handle_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (

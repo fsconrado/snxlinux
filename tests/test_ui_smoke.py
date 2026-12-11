@@ -529,3 +529,135 @@ def test_single_instance_guard_blocks_second_and_activates_first() -> None:
     finally:
         guard2.release()
         guard1.release()
+
+
+def test_manual_reconnect_ui_controls(tmp_path: Path) -> None:
+    app = _ensure_qapp()
+
+    sanitizer = LogSanitizer()
+    backend = MockVPNBackend(log_sanitizer=sanitizer, connect_delay=0.01)
+    store = VPNStore(
+        profile_repo=ProfileRepository(tmp_path / "profiles.json"),
+        settings_repo=SettingsRepository(tmp_path / "settings.json"),
+        credential_store=InMemoryCredentialStore(),
+        log_sanitizer=sanitizer,
+        backend=backend,
+        config_generator=SnxConfigGenerator(tmp_path / "snx-rs"),
+        autostart_dir=tmp_path / "autostart",
+    )
+    store._manual_reconnect_delay = 0.02
+
+    p1 = store.create_profile("Matriz", "vpn.matriz.local")
+    p1.username = "alice"
+    store.update_profile(p1, password="secret")
+
+    runner = AsyncLoopRunner()
+    bridge = QtStoreBridge(store)
+    win = MainWindow(store=store, bridge=bridge, loop_runner=runner)
+    tray = TrayController(
+        on_toggle_window=win.toggle_visibility,
+        on_open_window=win.show_and_focus,
+        on_open_logs=win.focus_logs,
+        on_open_settings=win.open_settings_dialog,
+        on_connect_profile=win.connect_profile_by_id,
+        on_disconnect=win.disconnect_vpn,
+        on_reconnect=win.reconnect_vpn,
+        on_quit=lambda: None,
+    )
+    bridge.state_changed.connect(tray.update_state)
+    tray.update_profiles(store.profiles, store.selected_profile_id)
+    tray.update_state(store.state)
+    app.processEvents()
+
+    try:
+        card1 = win._cards_view.card_for_profile(p1.id)
+        assert card1 is not None
+
+        # Desconectado: ação Reconectar oculta nos 5 pontos
+        assert tray._reconnect_action.isVisible() is False
+        assert card1.reconnect_btn.isHidden() is True
+        assert "Reconectar" not in [a.text() for a in card1._build_context_menu().actions()]
+        assert win._hero_view.reconnect_btn.isHidden() is True
+        assert win._compact_tabs_view.reconnect_btn.isHidden() is True
+        assert win._status_card._reconnect_btn.isHidden() is True
+
+        # Conecta e verifica os 5 pontos visíveis e habilitados
+        win.connect_profile_by_id(p1.id)
+        _wait_until(
+            app,
+            lambda: store.state.status == ConnectionStatus.CONNECTED
+            and store.state.session is not None
+            and tray._reconnect_action.isVisible()
+            and not win._hero_view.reconnect_btn.isHidden(),
+        )
+        session1 = store.state.session
+        assert session1 is not None
+
+        assert tray._reconnect_action.isVisible() is True
+        assert tray._reconnect_action.isEnabled() is True
+        assert card1.reconnect_btn.isHidden() is False
+        assert card1.reconnect_btn.isEnabled() is True
+        assert "Reconectar" in [a.text() for a in card1._build_context_menu().actions()]
+        assert win._hero_view.reconnect_btn.isHidden() is False
+        assert win._hero_view.reconnect_btn.isEnabled() is True
+        assert win._compact_tabs_view.reconnect_btn.isHidden() is False
+        assert win._compact_tabs_view.reconnect_btn.isEnabled() is True
+        assert win._status_card._reconnect_btn.isHidden() is False
+        assert win._status_card._reconnect_btn.isEnabled() is True
+
+        # Degradado: os 5 pontos continuam visíveis e habilitados
+        store._set_state(ConnectionState.degraded(session1, "Latência alta"))
+        _wait_until(
+            app,
+            lambda: store.state.status == ConnectionStatus.DEGRADED
+            and tray._reconnect_action.isVisible()
+            and not win._status_card._reconnect_btn.isHidden(),
+        )
+        assert tray._reconnect_action.isVisible() is True
+        assert card1.reconnect_btn.isHidden() is False
+        assert "Reconectar" in [a.text() for a in card1._build_context_menu().actions()]
+        assert win._hero_view.reconnect_btn.isHidden() is False
+        assert win._compact_tabs_view.reconnect_btn.isHidden() is False
+        assert win._status_card._reconnect_btn.isHidden() is False
+
+        # Aciona reconexão via todos os pontos da UI e confirma novas sessões
+        triggers = (
+            ("HeroRing", win._hero_view.reconnect_btn.click),
+            ("CardsButton", card1.reconnect_btn.click),
+            ("CompactBar", win._compact_tabs_view.reconnect_btn.click),
+            ("ClassicStatusCard", win._status_card._reconnect_btn.click),
+            ("Tray", tray._reconnect_action.trigger),
+        )
+        prev_session = session1
+        for _name, trigger in triggers:
+            trigger()
+            _wait_until(
+                app,
+                lambda ps=prev_session: store.state.status == ConnectionStatus.CONNECTED
+                and store.state.session is not None
+                and store.state.session is not ps
+                and tray._reconnect_action.isVisible(),
+            )
+            cur_session = store.state.session
+            assert cur_session is not None
+            assert cur_session.connected_at > prev_session.connected_at
+            prev_session = cur_session
+
+        # Desconecta e garante que voltam a ficar ocultos
+        win.disconnect_vpn()
+        _wait_until(
+            app,
+            lambda: store.state.status == ConnectionStatus.DISCONNECTED
+            and not tray._reconnect_action.isVisible()
+            and win._hero_view.reconnect_btn.isHidden(),
+        )
+        assert tray._reconnect_action.isVisible() is False
+        assert card1.reconnect_btn.isHidden() is True
+        assert win._hero_view.reconnect_btn.isHidden() is True
+        assert win._compact_tabs_view.reconnect_btn.isHidden() is True
+        assert win._status_card._reconnect_btn.isHidden() is True
+    finally:
+        win.allow_quit()
+        bridge.detach()
+        win.close()
+        runner.shutdown()
