@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from snxlinux import APP_ID, APP_NAME
+from snxlinux import APP_ID, APP_NAME, resolve_app_asset
 from snxlinux.core.i18n import set_language
 from snxlinux.core.models import (
     AppSettings,
@@ -29,9 +29,8 @@ from snxlinux.ui.tray_icons import icon_for_state
 
 
 def _resolve_app_icon() -> QIcon:
-    repo_root = Path(__file__).resolve().parent.parent
-    svg_path = repo_root / "assets" / "snxlinux.svg"
-    png_path = repo_root / "assets" / "snxlinux.png"
+    svg_path = resolve_app_asset("snxlinux.svg")
+    png_path = resolve_app_asset("snxlinux.png")
     icon = QIcon()
     if png_path.is_file():
         icon.addFile(str(png_path))

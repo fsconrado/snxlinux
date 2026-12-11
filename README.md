@@ -140,23 +140,32 @@ Recurso **100% opcional e desabilitado por padrão** (`security_monitor_enabled 
 
 ---
 
-## 1. Pré-requisitos do Sistema
+## 1. Instalação Fácil (Recomendado para Usuários Finais)
 
-### Motor `snx-rs`
-O **SNXLinux** controla o daemon `snx-rs` e o CLI `snxctl` (versão **6.7.0+** recomendada).
+Não é necessário instalar `git` nem configurar ambiente Python. Baixe o instalador pronto na página oficial de [**Releases do GitHub**](https://github.com/fsconrado/snxlinux/releases) (gerado automaticamente pelo GitHub Actions com checksums `SHA256SUMS.txt`):
 
-1. Instale o pacote oficial do `snx-rs` para sua distribuição (`.deb`, `.rpm` ou via Cargo a partir do projeto oficial `snx-rs`).
-2. Habilite e inicie o serviço `systemd`:
+### Opção A — Ubuntu / Debian / Linux Mint / Pop!\_OS / Zorin (`.deb`)
+1. Baixe o arquivo `snxlinux_<versao>_amd64.deb` em **Releases**.
+2. Dê **duplo clique** no arquivo (ou execute `sudo apt install ./snxlinux_*.deb`).
+3. Abra o **SNXLinux** pelo menu de aplicativos.
 
-```bash
-sudo systemctl enable --now snx-rs
-sudo systemctl status snx-rs
-```
+### Opção B — Qualquer Distribuição Linux (`AppImage`)
+1. Baixe `SNXLinux-<versao>-x86_64.AppImage` em **Releases**.
+2. Clique com o botão direito → **Propriedades → Permissões → Permitir execução como programa** (ou `chmod +x SNXLinux-*.AppImage`) e dê duplo clique para abrir.
 
-> **Regra de segurança:** nunca execute a interface gráfica `snxlinux` como `root`.
+### Opção C — Fedora / openSUSE / RHEL (`.rpm`)
+1. Baixe `snxlinux-<versao>-1.x86_64.rpm` em **Releases**.
+2. Dê duplo clique ou instale com `sudo dnf install ./snxlinux-*.rpm`.
 
-### Pacotes do Sistema (Python + Qt6 + Keyring)
+> **Dependência do motor `snx-rs` (1 clique):** se o `snx-rs` / `snxctl` ainda não estiver instalado quando você abrir o app, um banner no topo exibirá o botão **"Instalar snx-rs..."** para baixar/instalar a release oficial (`ancwrd1/snx-rs`) com sua autorização, ou o botão **"Iniciar serviço"** se o serviço `systemd` estiver parado.
 
+> **Regra de segurança:** nunca execute a interface gráfica `snxlinux` como `root`. Os privilégios de rede ficam isolados no daemon `snx-rs`.
+
+---
+
+## 2. Instalação via Código-Fonte (Desenvolvedores / Usuários Avançados)
+
+### Pacotes do Sistema
 - **Ubuntu / Debian:**
   ```bash
   sudo apt update
@@ -171,10 +180,7 @@ sudo systemctl status snx-rs
   sudo pacman -S --needed git python libxcb xcb-util-cursor gnome-keyring
   ```
 
----
-
-## 2. Instalação Rápida
-
+### Clonar e Instalar
 ```bash
 git clone https://github.com/fsconrado/snxlinux.git
 cd snxlinux
@@ -182,9 +188,13 @@ chmod +x scripts/install_linux.sh
 ./scripts/install_linux.sh
 ```
 
-O script cria o ambiente virtual `.venv`, instala as dependências, copia os ícones do app para `~/.local/share/icons/hicolor/`, cria `~/.local/bin/snxlinux` e registra o atalho `~/.local/share/applications/snxlinux.desktop`.
+O script cria o ambiente virtual `.venv`, instala as dependências, registra ícones e atalho no menu (`~/.local/share/applications/snxlinux.desktop`) e, se `snx-rs` não estiver instalado, pergunta interativamente se você deseja instalá-lo na hora.
 
-Execute procurando por **SNXLinux** no menu de aplicativos ou pelo terminal (`~/.local/bin/snxlinux`).
+Para gerar localmente os pacotes `.deb` / `AppImage` com PyInstaller:
+```bash
+./packaging/build_bundle.sh
+./packaging/build_deb.sh
+```
 
 ---
 

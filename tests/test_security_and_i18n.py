@@ -487,3 +487,89 @@ def test_ten_languages_complete_translations_and_os_locale_detection() -> None:
         assert t("action.connect")
     finally:
         set_language(previous)
+
+
+def test_install_latest_snx_rs_and_asset_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import platform
+    import shutil
+
+    from snxlinux import resolve_app_asset
+
+    assert resolve_app_asset("snxlinux.png").is_file()
+    assert resolve_app_asset("snxlinux.svg").is_file()
+
+    arch_token = "arm64" if platform.machine().lower() in ("aarch64", "arm64") else "x86_64"
+    responses = {
+        "repos/ancwrd1/snx-rs/releases/latest": {
+            "tag_name": "v6.7.2",
+            "assets": [
+                {
+                    "name": f"snx-rs-v6.7.2-webkit-linux-{arch_token}.deb",
+                    "browser_download_url": f"https://github.com/ancwrd1/snx-rs/releases/download/v6.7.2/snx-rs-v6.7.2-webkit-linux-{arch_token}.deb",
+                },
+                {
+                    "name": f"snx-rs-v6.7.2-linux-{arch_token}.deb",
+                    "browser_download_url": f"https://github.com/ancwrd1/snx-rs/releases/download/v6.7.2/snx-rs-v6.7.2-linux-{arch_token}.deb",
+                },
+                {
+                    "name": f"snx-rs-v6.7.2-webkit-linux-{arch_token}.rpm",
+                    "browser_download_url": f"https://github.com/ancwrd1/snx-rs/releases/download/v6.7.2/snx-rs-v6.7.2-webkit-linux-{arch_token}.rpm",
+                },
+                {
+                    "name": f"snx-rs-v6.7.2-linux-{arch_token}.rpm",
+                    "browser_download_url": f"https://github.com/ancwrd1/snx-rs/releases/download/v6.7.2/snx-rs-v6.7.2-linux-{arch_token}.rpm",
+                },
+            ],
+        }
+    }
+    spy = _SpyHttpClient(responses=responses)
+    downloaded_urls: list[str] = []
+    installed_calls: list[tuple[str, str, str]] = []
+
+    def fake_dl(url: str, dest: Path) -> Path:
+        TrustedReferenceSources.validate_url(url, allow_download_redirects=True)
+        downloaded_urls.append(url)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text("pkg-payload", encoding="utf-8")
+        return dest
+
+    def fake_inst(pkg: Path, comp: str, ver: str) -> None:
+        installed_calls.append((pkg.name, comp, ver))
+
+    mgr = SecurityUpdateManager(
+        backup_root=tmp_path / "backups",
+        downloader=fake_dl,
+        installer=fake_inst,
+    )
+    service = SecurityMonitorService(http_client=spy, update_manager=mgr)
+
+    # 1. Sem pkexec retorna fallback seguro com URL oficial
+    monkeypatch.setattr(shutil, "which", lambda _cmd: None)
+    ok_no_pkg, detail_no_pkg = _run(service.install_latest_snx_rs())
+    assert ok_no_pkg is False
+    assert detail_no_pkg == "https://github.com/ancwrd1/snx-rs/releases"
+    assert installed_calls == []
+
+    # 2. Em sistema Debian/Ubuntu prefere o .deb padrão (sem webkit) mesmo quando webkit vem antes
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda cmd: f"/usr/bin/{cmd}" if cmd in ("dpkg", "pkexec") else None,
+    )
+    ok_deb, version_deb = _run(service.install_latest_snx_rs())
+    assert ok_deb is True
+    assert version_deb == "6.7.2"
+    assert installed_calls[-1] == (f"snx-rs-v6.7.2-linux-{arch_token}.deb", "snx-rs", "6.7.2")
+    assert "webkit" not in downloaded_urls[-1]
+
+    # 3. Em sistema Fedora/RPM (sem dpkg, com rpm + pkexec) seleciona o .rpm padrão (sem webkit)
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda cmd: f"/usr/bin/{cmd}" if cmd in ("rpm", "dnf", "pkexec") else None,
+    )
+    ok_rpm, version_rpm = _run(service.install_latest_snx_rs())
+    assert ok_rpm is True
+    assert version_rpm == "6.7.2"
+    assert installed_calls[-1] == (f"snx-rs-v6.7.2-linux-{arch_token}.rpm", "snx-rs", "6.7.2")
+    assert "webkit" not in downloaded_urls[-1]
