@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -563,22 +564,35 @@ class SecurityUpdateManager:
         self._assert_allowed_component(component)
         name = downloaded_path.name.lower()
         if name.endswith(".deb"):
-            subprocess.run(
-                ["pkexec", "dpkg", "-i", str(downloaded_path)],
-                check=True,
-                capture_output=True,
-                text=True,
+            cmd = [
+                "pkexec",
+                "sh",
+                "-c",
+                '(dpkg -i "$1" || (command -v apt-get >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -f -y)) && systemctl enable --now snx-rs && systemctl restart snx-rs',
+                "snxlinux-installer",
+                str(downloaded_path),
+            ]
+        elif name.endswith(".rpm"):
+            cmd = [
+                "pkexec",
+                "sh",
+                "-c",
+                '(command -v dnf >/dev/null 2>&1 && dnf install -y "$1" || rpm -Uvh --replacepkgs "$1") && systemctl enable --now snx-rs && systemctl restart snx-rs',
+                "snxlinux-installer",
+                str(downloaded_path),
+            ]
+        else:
+            raise RuntimeError(
+                f"Instalador automático suporta pacotes .deb/.rpm oficiais; arquivo recebido: {downloaded_path.name} ({target_version})."
             )
-            subprocess.run(
-                ["pkexec", "systemctl", "restart", "snx-rs"],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
-            return
-        raise RuntimeError(
-            f"Instalador automático suporta pacotes .deb oficiais; arquivo recebido: {downloaded_path.name} ({target_version})."
-        )
+
+        try:
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode in (126, 127):
+                raise RuntimeError("Autenticação administrativa cancelada pelo usuário.") from exc
+            details = (exc.stderr or exc.stdout or str(exc)).strip()
+            raise RuntimeError(details or f"Falha na instalação (código {exc.returncode}).") from exc
 
     def _default_restore_backup(self, info: SecurityBackupInfo) -> None:
         self._assert_allowed_component(info.component)
@@ -736,6 +750,117 @@ class SecurityMonitorService:
             custom_snxctl_path,
         )
 
+    @staticmethod
+    def _arch_tokens() -> tuple[str, ...]:
+        machine = platform.machine().lower()
+        if machine in ("aarch64", "arm64"):
+            return ("arm64", "aarch64")
+        return ("amd64", "x86_64")
+
+    @classmethod
+    def _pick_package_asset_for_host(
+        cls,
+        release_data: dict[str, Any],
+        *,
+        preferred_exts: tuple[str, ...],
+    ) -> Optional[str]:
+        assets = release_data.get("assets")
+        if not isinstance(assets, list):
+            return None
+        arch_tokens = cls._arch_tokens()
+        for ext in preferred_exts:
+            for allow_webkit in (False, True):
+                for asset in assets:
+                    if not isinstance(asset, dict):
+                        continue
+                    name = str(asset.get("name") or "").lower()
+                    dl_url = str(asset.get("browser_download_url") or "")
+                    if not name.endswith(ext):
+                        continue
+                    if ext in (".deb", ".rpm") and not any(tok in name for tok in arch_tokens):
+                        continue
+                    if not allow_webkit and "webkit" in name:
+                        continue
+                    if TrustedReferenceSources.is_trusted_url(dl_url):
+                        return dl_url
+        return None
+
+    @staticmethod
+    def _pick_deb_asset_for_arch(release_data: dict[str, Any]) -> Optional[str]:
+        return SecurityMonitorService._pick_package_asset_for_host(
+            release_data, preferred_exts=(".deb",)
+        )
+
+    def _install_latest_snx_rs_sync(self) -> tuple[bool, str]:
+        releases_page = TrustedReferenceSources.github_repo_releases_url(
+            TrustedReferenceSources.SNX_RS_OWNER,
+            TrustedReferenceSources.SNX_RS_REPO,
+        )
+        if not shutil.which("pkexec"):
+            return False, releases_page
+        has_dpkg = bool(shutil.which("dpkg"))
+        has_rpm = bool(shutil.which("rpm") or shutil.which("dnf"))
+        if has_dpkg:
+            preferred_exts: tuple[str, ...] = (".deb",)
+        elif has_rpm:
+            preferred_exts = (".rpm",)
+        else:
+            return False, releases_page
+
+        release_data = self._safe_fetch_json(
+            "GET",
+            TrustedReferenceSources.github_latest_release_url(
+                TrustedReferenceSources.SNX_RS_OWNER,
+                TrustedReferenceSources.SNX_RS_REPO,
+            ),
+        )
+        if not isinstance(release_data, dict):
+            return False, releases_page
+
+        pkg_url = self._pick_package_asset_for_host(
+            release_data, preferred_exts=preferred_exts
+        )
+        if not pkg_url:
+            return False, releases_page
+
+        version = (
+            extract_version(str(release_data.get("tag_name") or release_data.get("name") or ""))
+            or "latest"
+        )
+        staging_dir = Path(tempfile.mkdtemp(prefix="snx-rs-install-"))
+        try:
+            asset_name = Path(urllib.parse.urlparse(pkg_url).path).name or f"snx-rs-{version}{preferred_exts[0]}"
+            downloaded = self.update_manager._downloader(pkg_url, staging_dir / asset_name)
+            self.update_manager._installer(downloaded, "snx-rs", version)
+            return True, version
+        finally:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+
+    async def install_latest_snx_rs(self) -> tuple[bool, str]:
+        """Instala a versão mais recente do `snx-rs` (.deb/.rpm oficial) sob consentimento do usuário."""
+        return await asyncio.to_thread(self._install_latest_snx_rs_sync)
+
+    @staticmethod
+    def _start_snx_rs_service_sync() -> None:
+        if not shutil.which("pkexec"):
+            raise RuntimeError("pkexec não encontrado. Execute no terminal: sudo systemctl enable --now snx-rs")
+        try:
+            subprocess.run(
+                ["pkexec", "systemctl", "enable", "--now", "snx-rs"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode in (126, 127):
+                raise RuntimeError("Autenticação administrativa cancelada pelo usuário.") from exc
+            details = (exc.stderr or exc.stdout or str(exc)).strip()
+            raise RuntimeError(details or f"Falha ao iniciar serviço (código {exc.returncode}).") from exc
+
+    async def start_snx_rs_service(self) -> None:
+        """Habilita e inicia o serviço `systemd` do `snx-rs` via `pkexec`."""
+        await asyncio.to_thread(self._start_snx_rs_service_sync)
+
     def _safe_fetch_json(
         self,
         method: str,
@@ -804,22 +929,20 @@ class SecurityMonitorService:
         )
 
     def _pick_release_download_url(self, release_data: dict[str, Any]) -> Optional[str]:
+        if shutil.which("dpkg"):
+            exts: tuple[str, ...] = (".deb", ".tar.gz", ".zip")
+        elif shutil.which("rpm") or shutil.which("dnf"):
+            exts = (".rpm", ".tar.gz", ".zip")
+        else:
+            exts = (".deb", ".rpm", ".tar.gz", ".zip")
+
+        picked = self._pick_package_asset_for_host(release_data, preferred_exts=exts)
+        if picked:
+            return picked
+
         assets = release_data.get("assets")
         if not isinstance(assets, list):
             return None
-        preferred_exts = (".deb", ".tar.gz", ".zip")
-        for ext in preferred_exts:
-            for asset in assets:
-                if not isinstance(asset, dict):
-                    continue
-                name = str(asset.get("name") or "").lower()
-                dl_url = str(asset.get("browser_download_url") or "")
-                if (
-                    name.endswith(ext)
-                    and ("amd64" in name or "x86_64" in name or ext != ".deb")
-                    and TrustedReferenceSources.is_trusted_url(dl_url)
-                ):
-                    return dl_url
         for asset in assets:
             if not isinstance(asset, dict):
                 continue

@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from snxlinux import APP_NAME, __version__
+from snxlinux import APP_NAME, __version__, resolve_app_asset
 from snxlinux.core.i18n import (
     LANGUAGE_NAMES,
     SUPPORTED_LANGUAGES,
@@ -432,7 +432,7 @@ class SettingsDialog(QDialog):
         header = QHBoxLayout()
         header.setSpacing(14)
 
-        icon_path = Path(__file__).resolve().parent.parent.parent / "assets" / "snxlinux.png"
+        icon_path = resolve_app_asset("snxlinux.png")
         if icon_path.is_file():
             icon_lbl = QLabel()
             px = QPixmap(str(icon_path)).scaled(

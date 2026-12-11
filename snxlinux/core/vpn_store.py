@@ -582,6 +582,28 @@ class VPNStore:
         self._emit("diagnostics_changed", self.diagnostics)
         return self.diagnostics
 
+    async def install_snx_rs(self) -> tuple[bool, str]:
+        """Instala o pacote oficial do `snx-rs` (quando suportado) e reexecuta o diagnóstico."""
+        installed, detail = await self.security_monitor.install_latest_snx_rs()
+        if installed:
+            self.append_log(
+                LogLevel.INFO,
+                "Sistema",
+                f"Motor snx-rs ({detail}) instalado e serviço ativado.",
+            )
+            await self.run_diagnostics()
+        return installed, detail
+
+    async def start_snx_rs_service(self) -> None:
+        """Habilita e inicia o daemon systemd `snx-rs` e reexecuta o diagnóstico."""
+        await self.security_monitor.start_snx_rs_service()
+        self.append_log(
+            LogLevel.INFO,
+            "Sistema",
+            "Serviço systemd snx-rs iniciado.",
+        )
+        await self.run_diagnostics()
+
     async def inspect_gateway(self, profile_id: UUID) -> GatewayInspectionResult:
         profile = self.get_profile(profile_id)
         if profile is None:

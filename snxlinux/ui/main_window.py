@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Optional
 from uuid import UUID
 
-from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QCloseEvent
+from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -41,7 +41,7 @@ from snxlinux.core.models import (
     UITheme,
     VPNProfile,
 )
-from snxlinux.core.security_monitor import SecurityCheckReport
+from snxlinux.core.security_monitor import SecurityCheckReport, TrustedReferenceSources
 from snxlinux.core.vpn_store import VPNStore
 from snxlinux.ui.async_bridge import AsyncLoopRunner, QtStoreBridge
 from snxlinux.ui.diagnostics_banner import DiagnosticsBanner
@@ -112,6 +112,7 @@ class MainWindow(QMainWindow):
     _diag_test_result_signal = Signal(object, object)
     _email_test_result_signal = Signal(object, bool, str)
     _security_action_result_signal = Signal(bool, str)
+    _snx_install_result_signal = Signal(bool, str, str)
     ui_language_changed = Signal(str)
 
     def __init__(
@@ -157,7 +158,11 @@ class MainWindow(QMainWindow):
         banners_layout.setContentsMargins(12, 10, 12, 6)
         banners_layout.setSpacing(6)
 
-        self._diagnostics_banner = DiagnosticsBanner(on_recheck=self._recheck_diagnostics)
+        self._diagnostics_banner = DiagnosticsBanner(
+            on_recheck=self._recheck_diagnostics,
+            on_install_snx=self._install_snx_rs_guided,
+            on_start_service=self._start_snx_rs_service,
+        )
         banners_layout.addWidget(self._diagnostics_banner)
 
         self._mock_banner = QFrame()
@@ -243,6 +248,7 @@ class MainWindow(QMainWindow):
         self._diag_test_result_signal.connect(self._on_diag_test_result_ready)
         self._email_test_result_signal.connect(self._on_email_test_result_ready)
         self._security_action_result_signal.connect(self._on_security_action_result_ready)
+        self._snx_install_result_signal.connect(self._on_snx_install_result_ready)
 
         # Conecta ponte Store -> UI
         self._bridge.state_changed.connect(self._on_state_changed)
@@ -897,6 +903,89 @@ class MainWindow(QMainWindow):
     def _on_security_action_result_ready(self, ok: bool, message: str) -> None:
         if self._settings_dialog is not None:
             self._settings_dialog.show_security_action_feedback(ok, message)
+
+    def _install_snx_rs_guided(self) -> None:
+        releases_url = TrustedReferenceSources.github_repo_releases_url(
+            TrustedReferenceSources.SNX_RS_OWNER,
+            TrustedReferenceSources.SNX_RS_REPO,
+        )
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setWindowTitle(t("diag.install_confirm_title"))
+        box.setText(t("diag.install_confirm_body", url=releases_url))
+        auto_btn = box.addButton(
+            t("diag.install_auto_btn"), QMessageBox.ButtonRole.AcceptRole
+        )
+        site_btn = box.addButton(
+            t("diag.install_open_site_btn"), QMessageBox.ButtonRole.ActionRole
+        )
+        box.addButton(t("common.cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+
+        clicked = box.clickedButton()
+        if clicked == site_btn:
+            QDesktopServices.openUrl(
+                QUrl(TrustedReferenceSources.validate_url(releases_url))
+            )
+            return
+        if clicked != auto_btn:
+            return
+
+        self._diagnostics_banner.set_busy(True)
+        future = self._loop_runner.submit(self._store.install_snx_rs())
+
+        def on_done(fut: object) -> None:
+            try:
+                installed, detail = fut.result()  # type: ignore[attr-defined]
+                self._snx_install_result_signal.emit(bool(installed), str(detail), "install")
+            except Exception as exc:
+                self._snx_install_result_signal.emit(False, str(exc), "install")
+
+        future.add_done_callback(on_done)
+
+    def _start_snx_rs_service(self) -> None:
+        self._diagnostics_banner.set_busy(True)
+        future = self._loop_runner.submit(self._store.start_snx_rs_service())
+
+        def on_done(fut: object) -> None:
+            try:
+                fut.result()  # type: ignore[attr-defined]
+                self._snx_install_result_signal.emit(True, "", "start")
+            except Exception as exc:
+                self._snx_install_result_signal.emit(False, str(exc), "start")
+
+        future.add_done_callback(on_done)
+
+    def _on_snx_install_result_ready(self, ok: bool, detail: str, kind: str) -> None:
+        self._diagnostics_banner.set_busy(False)
+        if kind == "install":
+            if ok:
+                QMessageBox.information(
+                    self,
+                    t("diag.install_confirm_title"),
+                    t("diag.install_success", version=detail),
+                )
+            elif detail.startswith("https://"):
+                QDesktopServices.openUrl(
+                    QUrl(TrustedReferenceSources.validate_url(detail))
+                )
+                QMessageBox.information(
+                    self,
+                    t("diag.install_confirm_title"),
+                    t("diag.install_fallback", url=detail),
+                )
+            else:
+                QMessageBox.warning(
+                    self,
+                    t("diag.install_confirm_title"),
+                    t("diag.install_failed", error=detail),
+                )
+        elif kind == "start" and not ok:
+            QMessageBox.warning(
+                self,
+                t("diag.stopped_title"),
+                t("diag.start_service_failed", error=detail),
+            )
 
     def open_settings_dialog(self, initial_tab: int = 0) -> None:
         dialog = SettingsDialog(

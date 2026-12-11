@@ -75,4 +75,85 @@ fi
 echo ""
 echo "Instalação concluída!"
 echo " - Execute pelo menu de aplicativos procurando por 'SNXLinux' ou pelo terminal: ${BIN_DIR}/snxlinux"
-echo " - Certifique-se de que o serviço snx-rs esteja ativo: sudo systemctl enable --now snx-rs"
+
+if ! command -v snxctl >/dev/null 2>&1 && ! command -v snx-rs >/dev/null 2>&1; then
+    echo ""
+    echo "Aviso: o motor VPN 'snx-rs' / 'snxctl' ainda não está instalado neste computador."
+    echo "Sem ele, o SNXLinux abre normalmente (e também oferece um botão 'Instalar snx-rs...' no banner),"
+    echo "mas você precisará do snx-rs para conectar à VPN."
+    if [ -t 0 ] && command -v dpkg >/dev/null 2>&1; then
+        read -r -p "Deseja baixar e instalar agora o pacote .deb oficial do snx-rs (ancwrd1/snx-rs)? [s/N] " REPLY_SNX
+        case "${REPLY_SNX}" in
+            [sS]|[sS][iI][mM]|[yY]|[yY][eE][sS])
+                TMP_SNX_DIR="$(mktemp -d)"
+                if "${VENV_DIR}/bin/python" - "${TMP_SNX_DIR}" <<'PYEOF'
+import json
+import platform
+import shutil
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ALLOWED_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
+
+def validate_https(url: str) -> bool:
+    parsed = urllib.parse.urlparse((url or "").strip())
+    return parsed.scheme.lower() == "https" and (parsed.hostname or "").lower() in ALLOWED_HOSTS
+
+dest_dir = Path(sys.argv[1])
+api_url = "https://api.github.com/repos/ancwrd1/snx-rs/releases/latest"
+req = urllib.request.Request(api_url, headers={"Accept": "application/vnd.github+json", "User-Agent": "SNXLinux-Installer"})
+with urllib.request.urlopen(req, timeout=15) as resp:
+    data = json.loads(resp.read().decode("utf-8"))
+
+machine = platform.machine().lower()
+tokens = ("arm64", "aarch64") if machine in ("aarch64", "arm64") else ("amd64", "x86_64")
+dl_url = None
+for allow_webkit in (False, True):
+    for asset in data.get("assets", []):
+        name = str(asset.get("name") or "").lower()
+        url = str(asset.get("browser_download_url") or "")
+        if not name.endswith(".deb") or not any(t in name for t in tokens):
+            continue
+        if not allow_webkit and "webkit" in name:
+            continue
+        if validate_https(url):
+            dl_url = url
+            break
+    if dl_url:
+        break
+
+if not dl_url:
+    raise SystemExit("Nenhum pacote .deb compatível encontrado na última release do snx-rs.")
+
+out_file = dest_dir / Path(urllib.parse.urlparse(dl_url).path).name
+print(f"==> Baixando {dl_url}...")
+with urllib.request.urlopen(urllib.request.Request(dl_url, headers={"User-Agent": "SNXLinux-Installer"}), timeout=30) as resp, out_file.open("wb") as fp:
+    if not validate_https(resp.geturl()):
+        raise SystemExit(f"Redirect bloqueado por segurança: {resp.geturl()}")
+    shutil.copyfileobj(resp, fp)
+print(out_file)
+PYEOF
+                then
+                    DEB_FILE="$(find "${TMP_SNX_DIR}" -maxdepth 1 -name '*.deb' | head -n 1)"
+                    if [ -n "${DEB_FILE}" ]; then
+                        sudo dpkg -i "${DEB_FILE}" || (command -v apt-get >/dev/null 2>&1 && sudo apt-get install -f -y)
+                        sudo systemctl enable --now snx-rs
+                    fi
+                else
+                    echo "Não foi possível baixar automaticamente. Baixe manualmente em: https://github.com/ancwrd1/snx-rs/releases"
+                fi
+                rm -rf "${TMP_SNX_DIR}"
+                ;;
+            *)
+                echo "Ok! Você pode instalar depois em https://github.com/ancwrd1/snx-rs/releases ou pelo botão dentro do SNXLinux."
+                ;;
+        esac
+    else
+        echo " - Instale o snx-rs oficial em: https://github.com/ancwrd1/snx-rs/releases"
+        echo " - Depois ative o serviço: sudo systemctl enable --now snx-rs"
+    fi
+else
+    echo " - Certifique-se de que o serviço snx-rs esteja ativo: sudo systemctl enable --now snx-rs"
+fi

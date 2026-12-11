@@ -859,3 +859,63 @@ def test_security_tab_opt_in_and_live_language_switch(tmp_path: Path) -> None:
         win.close()
         runner.shutdown()
         set_language(prev_lang)
+
+
+def test_diagnostics_banner_guided_snx_rs_buttons() -> None:
+    """Valida botões de instalar snx-rs e iniciar serviço no DiagnosticsBanner."""
+    from snxlinux.core.i18n import TRANSLATIONS, get_language, set_language
+    from snxlinux.core.models import SystemDiagnostics
+    from snxlinux.ui.diagnostics_banner import DiagnosticsBanner
+
+    app = _ensure_qapp()
+    prev_lang = get_language()
+    set_language("pt-BR")
+
+    install_clicked: list[bool] = []
+    start_clicked: list[bool] = []
+    banner = DiagnosticsBanner(
+        on_recheck=lambda: None,
+        on_install_snx=lambda: install_clicked.append(True),
+        on_start_service=lambda: start_clicked.append(True),
+    )
+    try:
+        # Caso 1: snxctl ausente -> exibe "Instalar snx-rs..."
+        banner.update_diagnostics(
+            SystemDiagnostics(snxctl_found=False, daemon_running=False),
+            mock_mode=False,
+        )
+        assert banner.isHidden() is False
+        assert banner._install_btn.isHidden() is False
+        assert banner._start_service_btn.isHidden() is True
+        assert banner._copy_btn.isHidden() is True
+        banner._install_btn.click()
+        assert install_clicked == [True]
+
+        # Caso 2: snxctl encontrado, daemon parado -> exibe "Iniciar serviço" + "Copiar comando"
+        banner.update_diagnostics(
+            SystemDiagnostics(snxctl_found=True, snxctl_version="6.7.0", daemon_running=False),
+            mock_mode=False,
+        )
+        assert banner.isHidden() is False
+        assert banner._install_btn.isHidden() is True
+        assert banner._start_service_btn.isHidden() is False
+        assert banner._copy_btn.isHidden() is False
+        banner._start_service_btn.click()
+        assert start_clicked == [True]
+
+        # Tradução ao vivo
+        set_language("en")
+        banner.retranslate_ui()
+        assert banner._install_btn.text() == TRANSLATIONS["en"]["diag.install_snx_btn"]
+        assert banner._start_service_btn.text() == TRANSLATIONS["en"]["diag.start_service_btn"]
+        app.processEvents()
+
+        # Caso 3: saudável -> oculta banner
+        banner.update_diagnostics(
+            SystemDiagnostics(snxctl_found=True, snxctl_version="6.7.0", daemon_running=True),
+            mock_mode=False,
+        )
+        assert banner.isHidden() is True
+    finally:
+        banner.close()
+        set_language(prev_lang)
