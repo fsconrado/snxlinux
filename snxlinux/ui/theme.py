@@ -1,4 +1,4 @@
-"""Estilos e paletas visuais (Escuro Minimalista e Claro/Nativo) do SNXLinux."""
+"""Estilos e paletas visuais (Preto Minimalista e Claro/Nativo) do SNXLinux."""
 
 from __future__ import annotations
 
@@ -14,51 +14,51 @@ def _asset(name: str) -> str:
 
 
 _DARK_PALETTE: dict[str, str] = {
-    "window_bg": "#10151F",
-    "sidebar_bg": "#111C33",
-    "surface": "#18202F",
-    "surface_2": "#1F293B",
-    "card_bg": "#16223B",
-    "card_hover_bg": "#1C2A45",
-    "card_active_bg": "#15282A",
-    "card_busy_bg": "#242218",
-    "border": "#2A364D",
-    "border_strong": "#475569",
-    "tab_pane_bg": "#131E36",
-    "about_card_bg": "#0E172B",
-    "input_bg": "#0B1324",
-    "input_disabled_bg": "#131D33",
-    "log_bg": "#080E1A",
-    "fg": "#F1F5F9",
-    "fg_strong": "#F8FAFC",
-    "fg_body": "#E2E8F0",
-    "fg_muted": "#94A3B8",
-    "fg_disabled": "#64748B",
+    "window_bg": "#000000",
+    "sidebar_bg": "#070708",
+    "surface": "#0C0C0E",
+    "surface_2": "#161618",
+    "card_bg": "#0D0D0F",
+    "card_hover_bg": "#151518",
+    "card_active_bg": "#07180E",
+    "card_busy_bg": "#1A1406",
+    "border": "#242428",
+    "border_strong": "#3F3F46",
+    "tab_pane_bg": "#0A0A0C",
+    "about_card_bg": "#0C0C0E",
+    "input_bg": "#070709",
+    "input_disabled_bg": "#111114",
+    "log_bg": "#050506",
+    "fg": "#F4F4F5",
+    "fg_strong": "#FFFFFF",
+    "fg_body": "#E4E4E7",
+    "fg_muted": "#A1A1AA",
+    "fg_disabled": "#52525B",
     "accent": "#38BDF8",
     "primary_bg": "#0284C7",
     "primary_border": "#0EA5E9",
     "primary_hover": "#0369A1",
     "selected_bg": "#1D4ED8",
-    "hover_bg": "#283548",
-    "pressed_bg": "#0F172A",
-    "list_hover_bg": "#1E293B",
-    "btn_bg": "#1E293B",
-    "btn_disabled_bg": "#172033",
-    "btn_disabled_border": "#1E293B",
-    "diag_bg": "#3B1D1A",
+    "hover_bg": "#232328",
+    "pressed_bg": "#09090B",
+    "list_hover_bg": "#18181B",
+    "btn_bg": "#161619",
+    "btn_disabled_bg": "#0E0E10",
+    "btn_disabled_border": "#1F1F23",
+    "diag_bg": "#240B0B",
     "diag_border": "#EF4444",
     "diag_title": "#FECACA",
     "diag_text": "#FEE2E2",
-    "mock_bg": "#172E46",
+    "mock_bg": "#0B1E2D",
     "mock_border": "#0EA5E9",
     "mock_text": "#7DD3FC",
-    "alert_err_bg": "#2A161B",
+    "alert_err_bg": "#1F0A0C",
     "alert_err_border": "#EF4444",
     "alert_err_fg": "#FECACA",
-    "alert_warn_bg": "#2D2112",
+    "alert_warn_bg": "#211606",
     "alert_warn_border": "#F59E0B",
     "alert_warn_fg": "#FDE68A",
-    "alert_info_bg": "#0F2942",
+    "alert_info_bg": "#081C2C",
     "alert_info_border": "#0EA5E9",
     "alert_info_fg": "#BAE6FD",
     "chevron_up": _asset("chevron_up_dark.svg"),
@@ -566,6 +566,25 @@ QPushButton#DisconnectButton {{
 
 QPushButton#DisconnectButton:hover {{
     background-color: #B91C1C;
+}}
+
+QPushButton#ReconnectButton {{
+    background-color: {p['btn_bg']};
+    border-color: {p['border']};
+    color: {p['fg']};
+    font-size: 13px;
+    font-weight: 700;
+    padding: 10px 16px;
+    border-radius: 9px;
+}}
+
+QPushButton#ReconnectButton:hover {{
+    background-color: {p['hover_bg']};
+    border-color: {p['border_strong']};
+}}
+
+QPushButton#ReconnectButton:pressed {{
+    background-color: {p['pressed_bg']};
 }}
 
 QPushButton#BusyButton {{

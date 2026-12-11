@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "snxlinux"
-version = "1.4.3"
+version = "1.5.0"
 description = "Gerenciador gráfico nativo para Linux da VPN Check Point utilizando snx-rs e snxctl"
 readme = "README.md"
 license = "MIT"

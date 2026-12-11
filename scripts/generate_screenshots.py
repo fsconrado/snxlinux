@@ -127,8 +127,8 @@ def main() -> int:
             _pump(app, 0.12)
 
             shots = [
-                (UILayoutMode.CARDS, UITheme.DARK, False, "layout_cards_dark.png"),
-                (UILayoutMode.HERO_RING, UITheme.LIGHT, False, "layout_hero_light.png"),
+                (UILayoutMode.HERO_RING, UITheme.DARK, False, "layout_hero_dark.png"),
+                (UILayoutMode.CARDS, UITheme.LIGHT, False, "layout_cards_light.png"),
                 (UILayoutMode.COMPACT_BAR, UITheme.DARK, False, "layout_compact_dark.png"),
                 (UILayoutMode.CLASSIC, UITheme.DARK, True, "layout_classic_dark.png"),
             ]

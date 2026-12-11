@@ -136,14 +136,20 @@ def test_backward_compatible_deserialization(tmp_path: Path) -> None:
 
 
 def test_settings_repository_roundtrip(tmp_path: Path) -> None:
+    from snxlinux.core.i18n import SUPPORTED_LANGUAGES, detect_system_language
+
     settings_path = tmp_path / "settings.json"
     repo = SettingsRepository(settings_path)
 
     default_cfg = repo.load()
     assert default_cfg.monitor_interval_seconds == 5
     assert default_cfg.mock_mode is False
-    assert default_cfg.ui_layout == UILayoutMode.CARDS
+    assert default_cfg.ui_layout == UILayoutMode.HERO_RING
     assert default_cfg.ui_theme == UITheme.DARK
+    assert default_cfg.security_monitor_enabled is False
+    assert default_cfg.security_check_interval_hours == 24
+    assert default_cfg.ignored_security_alerts == []
+    assert default_cfg.language in SUPPORTED_LANGUAGES
 
     # Retrocompatibilidade com JSON legado (sem campos novos, valores inválidos e alias antigo)
     settings_path.write_text(
@@ -152,14 +158,20 @@ def test_settings_repository_roundtrip(tmp_path: Path) -> None:
                 "monitor_interval_seconds": 3,
                 "ui_layout": "invalido_antigo",
                 "ui_theme": "desconhecido",
+                "language": "xx",
+                "security_check_interval_hours": 999,
             }
         ),
         encoding="utf-8",
     )
     legacy_loaded = repo.load()
     assert legacy_loaded.monitor_interval_seconds == 3
-    assert legacy_loaded.ui_layout == UILayoutMode.CARDS
+    assert legacy_loaded.ui_layout == UILayoutMode.HERO_RING
     assert legacy_loaded.ui_theme == UITheme.DARK
+    assert legacy_loaded.language == detect_system_language()
+    assert legacy_loaded.security_monitor_enabled is False
+    assert legacy_loaded.security_check_interval_hours == 24
+    assert legacy_loaded.ignored_security_alerts == []
 
     settings_path.write_text(
         json.dumps({"ui_layout": "openvpn_cards"}),
@@ -178,6 +190,10 @@ def test_settings_repository_roundtrip(tmp_path: Path) -> None:
                 autostart=True,
                 ui_layout=mode,
                 ui_theme=theme,
+                language="fr",
+                security_monitor_enabled=True,
+                security_check_interval_hours=168,
+                ignored_security_alerts=["GHSA-1", "GHSA-2"],
             )
             repo.save(cfg)
             loaded = repo.load()

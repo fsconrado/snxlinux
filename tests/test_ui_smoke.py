@@ -99,8 +99,8 @@ def test_tray_icons_colors_and_symbols() -> None:
     raw_images = {bytes(img.constBits()) for img in rendered_64.values()}
     assert len(raw_images) == 4
 
-    closed_leg = rendered_64[TrayIconVisual.CONNECTED_GREEN_CHECK].pixelColor(45, 23)
-    open_leg = rendered_64[TrayIconVisual.DISCONNECTED_RED].pixelColor(45, 23)
+    closed_leg = rendered_64[TrayIconVisual.CONNECTED_GREEN_CHECK].pixelColor(46, 23)
+    open_leg = rendered_64[TrayIconVisual.DISCONNECTED_RED].pixelColor(46, 23)
     assert closed_leg.red() > 210 and closed_leg.green() > 210 and closed_leg.blue() > 210
     assert open_leg.alpha() == 0
 
@@ -114,9 +114,11 @@ def test_profile_switching_sync_and_autosave(tmp_path: Path) -> None:
     sanitizer = LogSanitizer()
     backend = MockVPNBackend(log_sanitizer=sanitizer, connect_delay=0.01)
     creds = InMemoryCredentialStore()
+    settings_repo = SettingsRepository(tmp_path / "settings.json")
+    settings_repo.save(AppSettings(language="pt-BR"))
     store = VPNStore(
         profile_repo=ProfileRepository(tmp_path / "profiles.json"),
-        settings_repo=SettingsRepository(tmp_path / "settings.json"),
+        settings_repo=settings_repo,
         credential_store=creds,
         log_sanitizer=sanitizer,
         backend=backend,
@@ -270,9 +272,11 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
 
     sanitizer = LogSanitizer()
     backend = MockVPNBackend(log_sanitizer=sanitizer, connect_delay=0.01)
+    settings_repo = SettingsRepository(tmp_path / "settings.json")
+    settings_repo.save(AppSettings(language="pt-BR"))
     store = VPNStore(
         profile_repo=ProfileRepository(tmp_path / "profiles.json"),
-        settings_repo=SettingsRepository(tmp_path / "settings.json"),
+        settings_repo=settings_repo,
         credential_store=InMemoryCredentialStore(),
         log_sanitizer=sanitizer,
         backend=backend,
@@ -294,53 +298,13 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
     win = MainWindow(store=store, bridge=bridge, loop_runner=runner)
 
     try:
-        # Padrão: Alternativa A (Cartões de Perfil) + Tema Escuro
-        assert win.current_ui_layout == UILayoutMode.CARDS
-        assert win._root_stack.currentWidget() is win._cards_view
+        # Padrão: Botão Central (HERO_RING) + Tema Preto Minimalista
+        assert win.current_ui_layout == UILayoutMode.HERO_RING
+        assert win._root_stack.currentWidget() is win._hero_view
         assert app.styleSheet() == DARK_STYLESHEET
+        assert "#000000" in DARK_STYLESHEET
 
-        # Conecta Perfil 1 clicando no switch do card na Alternativa A
-        card1 = win._cards_view.card_for_profile(p1.id)
-        assert card1 is not None
-        assert card1.toggle_switch.visual_state == "off"
-        card1.toggle_switch.click()
-
-        _wait_until(
-            app,
-            lambda: (
-                store.state.status == ConnectionStatus.CONNECTED
-                and card1.toggle_switch.visual_state == "on"
-            ),
-        )
-        assert card1.stats_widget.isHidden() is False
-        assert card1.ip_label.text() == "10.240.12.42"
-
-        # Abre editor via subview na Alternativa A e volta com safety cleanup
-        card1.edit_btn.click()
-        app.processEvents()
-        assert win._root_stack.currentWidget() is win._subview_page
-        assert win._editor.name_edit.text() == "Corporativa"
-        win._subview_back_btn.click()
-        app.processEvents()
-        assert win._root_stack.currentWidget() is win._cards_view
-
-        # Troca dinâmica de tema Escuro -> Claro
-        store.set_ui_theme(UITheme.LIGHT)
-        _wait_until(app, lambda: app.styleSheet() == LIGHT_STYLESHEET)
-
-        # Desconecta via switch do card
-        card1.toggle_switch.click()
-        _wait_until(
-            app,
-            lambda: (
-                store.state.status == ConnectionStatus.DISCONNECTED
-                and card1.toggle_switch.visual_state == "off"
-            ),
-        )
-
-        # Troca dinâmica para Alternativa B (Hero Power Ring)
-        store.set_ui_layout(UILayoutMode.HERO_RING)
-        _wait_until(app, lambda: win._root_stack.currentWidget() is win._hero_view)
+        # Conecta e desconecta na interface principal padrão (Botão Central)
         win._hero_view.profile_combo.setCurrentIndex(1)
         app.processEvents()
         assert store.selected_profile_id == p2.id
@@ -365,7 +329,48 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
             ),
         )
 
-        # Troca dinâmica para Alternativa C (Barra Ultra-Compacta + Abas)
+        # Troca dinâmica para Cartões de Perfil (CARDS) + conectar/subview/tema claro
+        store.set_ui_layout(UILayoutMode.CARDS)
+        _wait_until(app, lambda: win._root_stack.currentWidget() is win._cards_view)
+        card1 = win._cards_view.card_for_profile(p1.id)
+        assert card1 is not None
+        assert card1.toggle_switch.visual_state == "off"
+        card1.toggle_switch.click()
+
+        _wait_until(
+            app,
+            lambda: (
+                store.state.status == ConnectionStatus.CONNECTED
+                and card1.toggle_switch.visual_state == "on"
+            ),
+        )
+        assert card1.stats_widget.isHidden() is False
+        assert card1.ip_label.text() == "10.240.12.42"
+
+        # Abre editor via subview em Cartões e volta com safety cleanup
+        card1.edit_btn.click()
+        app.processEvents()
+        assert win._root_stack.currentWidget() is win._subview_page
+        assert win._editor.name_edit.text() == "Corporativa"
+        win._subview_back_btn.click()
+        app.processEvents()
+        assert win._root_stack.currentWidget() is win._cards_view
+
+        # Troca dinâmica de tema Preto Minimalista -> Claro
+        store.set_ui_theme(UITheme.LIGHT)
+        _wait_until(app, lambda: app.styleSheet() == LIGHT_STYLESHEET)
+
+        # Desconecta via switch do card
+        card1.toggle_switch.click()
+        _wait_until(
+            app,
+            lambda: (
+                store.state.status == ConnectionStatus.DISCONNECTED
+                and card1.toggle_switch.visual_state == "off"
+            ),
+        )
+
+        # Troca dinâmica para Barra Ultra-Compacta + Abas (COMPACT_BAR)
         store.set_ui_layout(UILayoutMode.COMPACT_BAR)
         _wait_until(app, lambda: win._root_stack.currentWidget() is win._compact_tabs_view)
         assert win._compact_tabs_view.is_drawer_expanded is False
@@ -465,7 +470,7 @@ def test_minimal_ui_layouts_and_theme_switching(tmp_path: Path) -> None:
         _wait_until(app, lambda: app.styleSheet() == LIGHT_STYLESHEET)
         app_menu2 = win._build_appearance_menu()
         menu_actions2 = {act.text(): act for act in app_menu2.actions() if act.isCheckable()}
-        menu_actions2["Escuro Minimalista"].trigger()
+        menu_actions2["Preto Minimalista"].trigger()
         _wait_until(app, lambda: app.styleSheet() == DARK_STYLESHEET)
 
         # Valida UX em 3 níveis no editor (Camada 1 visível, 2 e 3 recolhidas por padrão)
@@ -528,3 +533,329 @@ def test_single_instance_guard_blocks_second_and_activates_first() -> None:
     finally:
         guard2.release()
         guard1.release()
+
+
+def test_manual_reconnect_ui_controls(tmp_path: Path) -> None:
+    app = _ensure_qapp()
+
+    sanitizer = LogSanitizer()
+    backend = MockVPNBackend(log_sanitizer=sanitizer, connect_delay=0.01)
+    settings_repo = SettingsRepository(tmp_path / "settings.json")
+    settings_repo.save(AppSettings(language="pt-BR"))
+    store = VPNStore(
+        profile_repo=ProfileRepository(tmp_path / "profiles.json"),
+        settings_repo=settings_repo,
+        credential_store=InMemoryCredentialStore(),
+        log_sanitizer=sanitizer,
+        backend=backend,
+        config_generator=SnxConfigGenerator(tmp_path / "snx-rs"),
+        autostart_dir=tmp_path / "autostart",
+    )
+    store._manual_reconnect_delay = 0.02
+
+    p1 = store.create_profile("Matriz", "vpn.matriz.local")
+    p1.username = "alice"
+    store.update_profile(p1, password="secret")
+
+    runner = AsyncLoopRunner()
+    bridge = QtStoreBridge(store)
+    win = MainWindow(store=store, bridge=bridge, loop_runner=runner)
+    tray = TrayController(
+        on_toggle_window=win.toggle_visibility,
+        on_open_window=win.show_and_focus,
+        on_open_logs=win.focus_logs,
+        on_open_settings=win.open_settings_dialog,
+        on_connect_profile=win.connect_profile_by_id,
+        on_disconnect=win.disconnect_vpn,
+        on_reconnect=win.reconnect_vpn,
+        on_quit=lambda: None,
+    )
+    bridge.state_changed.connect(tray.update_state)
+    tray.update_profiles(store.profiles, store.selected_profile_id)
+    tray.update_state(store.state)
+    app.processEvents()
+
+    try:
+        card1 = win._cards_view.card_for_profile(p1.id)
+        assert card1 is not None
+
+        # Desconectado: ação Reconectar oculta nos 5 pontos
+        assert tray._reconnect_action.isVisible() is False
+        assert card1.reconnect_btn.isHidden() is True
+        assert "Reconectar" not in [a.text() for a in card1._build_context_menu().actions()]
+        assert win._hero_view.reconnect_btn.isHidden() is True
+        assert win._compact_tabs_view.reconnect_btn.isHidden() is True
+        assert win._status_card._reconnect_btn.isHidden() is True
+
+        # Conecta e verifica os 5 pontos visíveis e habilitados
+        win.connect_profile_by_id(p1.id)
+        _wait_until(
+            app,
+            lambda: store.state.status == ConnectionStatus.CONNECTED
+            and store.state.session is not None
+            and tray._reconnect_action.isVisible()
+            and not win._hero_view.reconnect_btn.isHidden(),
+        )
+        session1 = store.state.session
+        assert session1 is not None
+
+        assert tray._reconnect_action.isVisible() is True
+        assert tray._reconnect_action.isEnabled() is True
+        assert card1.reconnect_btn.isHidden() is False
+        assert card1.reconnect_btn.isEnabled() is True
+        assert "Reconectar" in [a.text() for a in card1._build_context_menu().actions()]
+        assert win._hero_view.reconnect_btn.isHidden() is False
+        assert win._hero_view.reconnect_btn.isEnabled() is True
+        assert win._compact_tabs_view.reconnect_btn.isHidden() is False
+        assert win._compact_tabs_view.reconnect_btn.isEnabled() is True
+        assert win._status_card._reconnect_btn.isHidden() is False
+        assert win._status_card._reconnect_btn.isEnabled() is True
+
+        # Degradado: os 5 pontos continuam visíveis e habilitados
+        store._set_state(ConnectionState.degraded(session1, "Latência alta"))
+        _wait_until(
+            app,
+            lambda: store.state.status == ConnectionStatus.DEGRADED
+            and tray._reconnect_action.isVisible()
+            and not win._status_card._reconnect_btn.isHidden(),
+        )
+        assert tray._reconnect_action.isVisible() is True
+        assert card1.reconnect_btn.isHidden() is False
+        assert "Reconectar" in [a.text() for a in card1._build_context_menu().actions()]
+        assert win._hero_view.reconnect_btn.isHidden() is False
+        assert win._compact_tabs_view.reconnect_btn.isHidden() is False
+        assert win._status_card._reconnect_btn.isHidden() is False
+
+        # Aciona reconexão via todos os pontos da UI e confirma novas sessões
+        triggers = (
+            ("HeroRing", win._hero_view.reconnect_btn.click),
+            ("CardsButton", card1.reconnect_btn.click),
+            ("CompactBar", win._compact_tabs_view.reconnect_btn.click),
+            ("ClassicStatusCard", win._status_card._reconnect_btn.click),
+            ("Tray", tray._reconnect_action.trigger),
+        )
+        prev_session = session1
+        for _name, trigger in triggers:
+            trigger()
+            _wait_until(
+                app,
+                lambda ps=prev_session: store.state.status == ConnectionStatus.CONNECTED
+                and store.state.session is not None
+                and store.state.session is not ps
+                and tray._reconnect_action.isVisible(),
+            )
+            cur_session = store.state.session
+            assert cur_session is not None
+            assert cur_session.connected_at > prev_session.connected_at
+            prev_session = cur_session
+
+        # Desconecta e garante que voltam a ficar ocultos
+        win.disconnect_vpn()
+        _wait_until(
+            app,
+            lambda: store.state.status == ConnectionStatus.DISCONNECTED
+            and not tray._reconnect_action.isVisible()
+            and win._hero_view.reconnect_btn.isHidden(),
+        )
+        assert tray._reconnect_action.isVisible() is False
+        assert card1.reconnect_btn.isHidden() is True
+        assert win._hero_view.reconnect_btn.isHidden() is True
+        assert win._compact_tabs_view.reconnect_btn.isHidden() is True
+        assert win._status_card._reconnect_btn.isHidden() is True
+    finally:
+        win.allow_quit()
+        bridge.detach()
+        win.close()
+        runner.shutdown()
+
+
+def test_security_tab_opt_in_and_live_language_switch(tmp_path: Path) -> None:
+    """Valida opt-in discreto de Segurança nos 4 layouts e tradução ao vivo de toda a UI."""
+    from PySide6.QtWidgets import QPushButton
+
+    from snxlinux import __version__
+    from snxlinux.core.i18n import TRANSLATIONS, get_language, set_language
+    from snxlinux.core.models import SystemDiagnostics
+    from snxlinux.core.security_monitor import SecurityMonitorService, SecurityUpdateManager
+    from snxlinux.ui.settings_dialog import SettingsDialog
+
+    app = _ensure_qapp()
+    prev_lang = get_language()
+
+    spy_calls: list[tuple[str, str]] = []
+    responses = {
+        "repos/ancwrd1/snx-rs/releases/latest": {
+            "tag_name": "v9.9.0",
+            "name": "snx-rs 9.9.0",
+            "html_url": "https://github.com/ancwrd1/snx-rs/releases/tag/v9.9.0",
+            "body": "### Improvements\n- Stability fixes",
+        },
+        "repos/ancwrd1/snx-rs/security-advisories": [],
+        "repos/fsconrado/snxlinux/releases/latest": {
+            "tag_name": f"v{__version__}",
+            "name": f"SNXLinux v{__version__}",
+            "html_url": f"https://github.com/fsconrado/snxlinux/releases/tag/v{__version__}",
+            "body": "Up to date",
+        },
+        "repos/fsconrado/snxlinux/security-advisories": [],
+        "api.osv.dev/v1/query": {"vulns": []},
+    }
+
+    def spy_http(method: str, url: str, _payload=None):
+        spy_calls.append((method, url))
+        for pattern, data in responses.items():
+            if pattern in url:
+                return data
+        return {}
+
+    sanitizer = LogSanitizer()
+    backend = MockVPNBackend(log_sanitizer=sanitizer, connect_delay=0.01)
+    settings_repo = SettingsRepository(tmp_path / "settings.json")
+    settings_repo.save(AppSettings(language="pt-BR", security_monitor_enabled=False))
+
+    monitor = SecurityMonitorService(
+        http_client=spy_http,
+        update_manager=SecurityUpdateManager(backup_root=tmp_path / "backups"),
+    )
+    store = VPNStore(
+        profile_repo=ProfileRepository(tmp_path / "profiles.json"),
+        settings_repo=settings_repo,
+        credential_store=InMemoryCredentialStore(),
+        log_sanitizer=sanitizer,
+        backend=backend,
+        config_generator=SnxConfigGenerator(tmp_path / "snx-rs"),
+        autostart_dir=tmp_path / "autostart",
+        security_monitor=monitor,
+        security_update_manager=monitor.update_manager,
+    )
+    store.diagnostics = SystemDiagnostics(
+        snxctl_found=True,
+        snxctl_version="snxctl 6.7.0",
+        snx_rs_found=True,
+        daemon_running=True,
+    )
+    p1 = store.create_profile("Matriz", "vpn.matriz.local")
+    p1.username = "alice"
+    store.update_profile(p1, password="secret")
+
+    runner = AsyncLoopRunner()
+    bridge = QtStoreBridge(store)
+    win = MainWindow(store=store, bridge=bridge, loop_runner=runner)
+    tray = TrayController(
+        on_toggle_window=win.toggle_visibility,
+        on_open_window=win.show_and_focus,
+        on_open_logs=win.focus_logs,
+        on_open_settings=win.open_settings_dialog,
+        on_connect_profile=win.connect_profile_by_id,
+        on_disconnect=win.disconnect_vpn,
+        on_reconnect=win.reconnect_vpn,
+        on_quit=lambda: None,
+    )
+    win.ui_language_changed.connect(lambda _lang: tray.retranslate_ui())
+    bridge.state_changed.connect(tray.update_state)
+    tray.update_profiles(store.profiles, store.selected_profile_id)
+    tray.update_state(store.state)
+    app.processEvents()
+
+    shield_buttons = [
+        win._hero_view.security_btn,
+        win._cards_view.security_btn,
+        win._compact_tabs_view.security_btn,
+        win._compact_security_btn,
+        win._expanded_security_btn,
+    ]
+    dlg = None
+
+    try:
+        # 1. Opt-in desabilitado por padrão: escudos ocultos e 0 chamadas de rede
+        assert spy_calls == []
+        for btn in shield_buttons:
+            assert btn.isHidden() is True
+
+        # 2. Habilita monitoramento e dispara verificação isolada
+        win._toggle_security_monitor_live(True, 24)
+        win._trigger_security_check()
+        _wait_until(
+            app,
+            lambda: store.security_report.checked_at is not None
+            and win._hero_view.security_btn.alert_count >= 1
+            and not win._hero_view.security_btn.isHidden(),
+        )
+
+        # Todos os 4 layouts + modo expandido exibem apenas o escudo discreto com contagem,
+        # sem banner invasivo vermelho na tela principal.
+        for btn in shield_buttons:
+            assert btn.isHidden() is False
+            assert btn.alert_count >= 1
+        assert win._diagnostics_banner.isHidden() is True
+
+        # 3. Aba Segurança no SettingsDialog: alertas, ignorar e restaurar ignorados
+        dlg = SettingsDialog(
+            settings=store.settings,
+            on_test_snxctl=lambda _p, _cb: None,
+            initial_tab=SettingsDialog.TAB_SECURITY,
+            parent=win,
+            on_language_changed=win._preview_language_change,
+            security_report=store.security_report,
+            on_check_security=win._trigger_security_check,
+            on_toggle_security_monitor=win._toggle_security_monitor_live,
+            on_ignore_security_alert=store.ignore_security_alert,
+            on_restore_ignored_alerts=store.restore_ignored_security_alerts,
+        )
+        assert dlg.tab_widget.currentIndex() == SettingsDialog.TAB_SECURITY
+        assert dlg._security_alerts_layout.count() >= 1
+        assert dlg._security_restore_btn.isEnabled() is False
+
+        ignore_buttons = [
+            btn
+            for btn in dlg.findChildren(QPushButton)
+            if btn.text() == TRANSLATIONS["pt-BR"]["settings.security.ignore"]
+        ]
+        assert len(ignore_buttons) >= 1
+        ignore_buttons[0].click()
+        _wait_until(app, lambda: win._hero_view.security_btn.alert_count == 0)
+        assert dlg._security_restore_btn.isEnabled() is True
+        assert "(1)" in dlg._security_restore_btn.text()
+
+        dlg._security_restore_btn.click()
+        _wait_until(app, lambda: win._hero_view.security_btn.alert_count >= 1)
+        assert dlg._security_restore_btn.isEnabled() is False
+
+        # 4. Troca de idioma ao vivo (sem reiniciar) via seletor no SettingsDialog e VPNStore
+        en_idx = dlg._language_combo.findData("en")
+        assert en_idx >= 0
+        dlg._language_combo.setCurrentIndex(en_idx)
+        app.processEvents()
+
+        assert win._compact_visual_btn.text() == TRANSLATIONS["en"]["ui.visual_btn"]
+        assert win._hero_view.status_label.text() == TRANSLATIONS["en"]["status.disconnected"]
+        assert win._status_card._action_btn.text() == TRANSLATIONS["en"]["action.connect"]
+        assert win._editor._header_title.text() == TRANSLATIONS["en"]["editor.title"]
+        assert win._log_panel._title_lbl.text() == TRANSLATIONS["en"]["logs.title"]
+        assert tray._settings_action.text() == TRANSLATIONS["en"]["nav.settings"]
+        assert dlg.tab_widget.tabText(SettingsDialog.TAB_SECURITY) == TRANSLATIONS["en"]["settings.tab.security"]
+
+        # Alterna também para Japonês e depois volta para pt-BR pelo store
+        store.set_language("ja")
+        app.processEvents()
+        assert win._status_card._action_btn.text() == TRANSLATIONS["ja"]["action.connect"]
+        assert win._hero_view.status_label.text() == TRANSLATIONS["ja"]["status.disconnected"]
+        assert tray._open_action.text() == TRANSLATIONS["ja"]["tray.open_window"]
+
+        store.set_language("pt-BR")
+        app.processEvents()
+        assert win._status_card._action_btn.text() == TRANSLATIONS["pt-BR"]["action.connect"]
+
+        # Desativar monitoramento oculta novamente os escudos
+        win._toggle_security_monitor_live(False, 24)
+        app.processEvents()
+        for btn in shield_buttons:
+            assert btn.isHidden() is True
+    finally:
+        if dlg is not None:
+            dlg.close()
+        win.allow_quit()
+        bridge.detach()
+        win.close()
+        runner.shutdown()
+        set_language(prev_lang)

@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
+from snxlinux.core.i18n import t, translate_status
 from snxlinux.core.models import (
     ConnectionState,
     ConnectionStatus,
@@ -31,6 +32,19 @@ def format_duration(connected_at: Optional[datetime]) -> str:
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
+_LAYOUT_TRANSLATION_KEYS: tuple[tuple[UILayoutMode, str], ...] = (
+    (UILayoutMode.HERO_RING, "ui.layout.hero_ring"),
+    (UILayoutMode.CARDS, "ui.layout.cards"),
+    (UILayoutMode.COMPACT_BAR, "ui.layout.compact_bar"),
+    (UILayoutMode.CLASSIC, "ui.layout.classic"),
+)
+
+_THEME_TRANSLATION_KEYS: tuple[tuple[UITheme, str], ...] = (
+    (UITheme.DARK, "ui.theme.tray_dark"),
+    (UITheme.LIGHT, "ui.theme.tray_light"),
+)
+
+
 class TrayController(QObject):
     """Gerencia o ícone na barra superior do Linux e seu menu de acesso rápido."""
 
@@ -45,6 +59,7 @@ class TrayController(QObject):
         on_quit: Callable[[], None],
         on_select_layout: Optional[Callable[[UILayoutMode], None]] = None,
         on_select_theme: Optional[Callable[[UITheme], None]] = None,
+        on_reconnect: Optional[Callable[[], None]] = None,
         parent: Optional[QObject] = None,
     ) -> None:
         super().__init__(parent)
@@ -54,6 +69,7 @@ class TrayController(QObject):
         self._on_open_settings = on_open_settings
         self._on_connect_profile = on_connect_profile
         self._on_disconnect = on_disconnect
+        self._on_reconnect = on_reconnect
         self._on_quit = on_quit
         self._on_select_layout = on_select_layout
         self._on_select_theme = on_select_theme
@@ -67,35 +83,43 @@ class TrayController(QObject):
 
         self._tray = QSystemTrayIcon(self)
         self._menu = QMenu()
-        self._header_action = QAction("Status: Desconectado", self._menu)
+        self._header_action = QAction(
+            t("tray.status_prefix", status=t("status.disconnected")),
+            self._menu,
+        )
         self._header_action.setEnabled(False)
         self._details_action = QAction("", self._menu)
         self._details_action.setEnabled(False)
         self._details_action.setVisible(False)
 
-        self._primary_action = QAction("Conectar", self._menu)
+        self._reconnect_action = QAction(t("action.reconnect"), self._menu)
+        self._reconnect_action.setVisible(False)
+        self._reconnect_action.triggered.connect(self._handle_reconnect_action)
+
+        self._primary_action = QAction(t("action.connect"), self._menu)
         self._primary_action.triggered.connect(self._handle_primary_action)
 
-        self._profiles_menu = QMenu("Perfis Salvos", self._menu)
+        self._profiles_menu = QMenu(t("tray.profiles_menu"), self._menu)
 
-        self._open_action = QAction("Abrir Janela Principal", self._menu)
+        self._open_action = QAction(t("tray.open_window"), self._menu)
         self._open_action.triggered.connect(self._on_open_window)
 
-        self._logs_action = QAction("Ver Logs", self._menu)
+        self._logs_action = QAction(t("tray.view_logs"), self._menu)
         self._logs_action.triggered.connect(self._on_open_logs)
 
-        self._settings_action = QAction("Configurações", self._menu)
+        self._settings_action = QAction(t("nav.settings"), self._menu)
         self._settings_action.triggered.connect(self._on_open_settings)
 
-        self._interface_menu = QMenu("Interface", self._menu)
+        self._interface_menu = QMenu(t("tray.interface_menu"), self._menu)
         self._build_interface_menu()
 
-        self._quit_action = QAction("Sair do SNXLinux", self._menu)
+        self._quit_action = QAction(t("tray.quit"), self._menu)
         self._quit_action.triggered.connect(self._on_quit)
 
         self._menu.addAction(self._header_action)
         self._menu.addAction(self._details_action)
         self._menu.addSeparator()
+        self._menu.addAction(self._reconnect_action)
         self._menu.addAction(self._primary_action)
         self._menu.addMenu(self._profiles_menu)
         self._menu.addSeparator()
@@ -134,13 +158,8 @@ class TrayController(QObject):
     def _build_interface_menu(self) -> None:
         layout_group = QActionGroup(self._interface_menu)
         layout_group.setExclusive(True)
-        for mode, label in (
-            (UILayoutMode.CARDS, "Cartões de Perfil — Prático (Alt. A)"),
-            (UILayoutMode.HERO_RING, "Botão Central — Simples / Zen (Alt. B)"),
-            (UILayoutMode.COMPACT_BAR, "Barra Ultra-Compacta + Abas (Alt. C)"),
-            (UILayoutMode.CLASSIC, "Completa — Sidebar, Editor e Logs (Avançado)"),
-        ):
-            act = QAction(label, self._interface_menu)
+        for mode, key in _LAYOUT_TRANSLATION_KEYS:
+            act = QAction(t(key), self._interface_menu)
             act.setCheckable(True)
             if self._on_select_layout is not None:
                 act.triggered.connect(
@@ -156,11 +175,8 @@ class TrayController(QObject):
 
         theme_group = QActionGroup(self._interface_menu)
         theme_group.setExclusive(True)
-        for th, label in (
-            (UITheme.DARK, "Tema Escuro Minimalista"),
-            (UITheme.LIGHT, "Tema Claro / Nativo"),
-        ):
-            act = QAction(label, self._interface_menu)
+        for th, key in _THEME_TRANSLATION_KEYS:
+            act = QAction(t(key), self._interface_menu)
             act.setCheckable(True)
             if self._on_select_theme is not None:
                 act.triggered.connect(
@@ -171,6 +187,24 @@ class TrayController(QObject):
             theme_group.addAction(act)
             self._interface_menu.addAction(act)
             self._theme_actions[th] = act
+
+    def retranslate_ui(self) -> None:
+        self._reconnect_action.setText(t("action.reconnect"))
+        self._profiles_menu.setTitle(t("tray.profiles_menu"))
+        self._open_action.setText(t("tray.open_window"))
+        self._logs_action.setText(t("tray.view_logs"))
+        self._settings_action.setText(t("nav.settings"))
+        self._interface_menu.setTitle(t("tray.interface_menu"))
+        self._quit_action.setText(t("tray.quit"))
+        for mode, key in _LAYOUT_TRANSLATION_KEYS:
+            if mode in self._layout_actions:
+                self._layout_actions[mode].setText(t(key))
+        for th, key in _THEME_TRANSLATION_KEYS:
+            if th in self._theme_actions:
+                self._theme_actions[th].setText(t(key))
+        self._refresh_header()
+        self._refresh_primary_action()
+        self._rebuild_profiles_menu()
 
     def show_notification(self, title: str, message: str) -> None:
         if not self._notifications_enabled or not self._tray.isVisible():
@@ -204,7 +238,7 @@ class TrayController(QObject):
     def _rebuild_profiles_menu(self) -> None:
         self._profiles_menu.clear()
         if not self._profiles:
-            empty = QAction("Nenhum perfil salvo", self._profiles_menu)
+            empty = QAction(t("classic.no_profile_saved"), self._profiles_menu)
             empty.setEnabled(False)
             self._profiles_menu.addAction(empty)
             return
@@ -213,7 +247,7 @@ class TrayController(QObject):
         for profile in self._profiles:
             label = profile.name
             if active_id == profile.id:
-                label = f"● {profile.name} (Conectado)"
+                label = t("tray.profile_connected", name=profile.name)
             elif self._selected_profile_id == profile.id:
                 label = f"▸ {profile.name}"
 
@@ -223,23 +257,27 @@ class TrayController(QObject):
             self._profiles_menu.addAction(action)
 
     def _refresh_primary_action(self) -> None:
+        can_reconnect = self._state.is_active_tunnel and self._on_reconnect is not None
+        self._reconnect_action.setVisible(self._state.is_active_tunnel)
+        self._reconnect_action.setEnabled(can_reconnect)
+
         if self._state.is_active_tunnel or self._state.status in (
             ConnectionStatus.CONNECTING,
             ConnectionStatus.AWAITING_MFA,
             ConnectionStatus.RECONNECTING,
         ):
-            self._primary_action.setText("Desconectar")
+            self._primary_action.setText(t("action.disconnect"))
             self._primary_action.setEnabled(True)
         elif self._state.status == ConnectionStatus.DISCONNECTING:
-            self._primary_action.setText("Desconectando...")
+            self._primary_action.setText(t("status.disconnecting"))
             self._primary_action.setEnabled(False)
         else:
             target = self._selected_profile()
             if target is not None:
-                self._primary_action.setText(f"Conectar: {target.name}")
+                self._primary_action.setText(t("action.connect_profile", name=target.name))
                 self._primary_action.setEnabled(True)
             else:
-                self._primary_action.setText("Conectar")
+                self._primary_action.setText(t("action.connect"))
                 self._primary_action.setEnabled(False)
 
     def _selected_profile(self) -> Optional[VPNProfile]:
@@ -251,28 +289,28 @@ class TrayController(QObject):
 
     def _refresh_header(self) -> None:
         state = self._state
+        status_label = translate_status(state)
         if state.session and state.is_active_tunnel:
             elapsed = format_duration(state.session.connected_at)
-            ip = state.session.assigned_ip or "IP pendente"
-            status_label = (
-                "Conectado"
-                if state.status == ConnectionStatus.CONNECTED
-                else "Degradado"
-            )
+            ip = state.session.assigned_ip or t("status.ip_pending")
             self._header_action.setText(
                 f"{status_label}: {state.session.profile_name}"
             )
-            self._details_action.setText(f"IP: {ip}  |  Tempo: {elapsed}")
+            self._details_action.setText(t("tray.details", ip=ip, elapsed=elapsed))
             self._details_action.setVisible(True)
             self._tray.setToolTip(
-                f"SNXLinux — {status_label}\n"
-                f"Perfil: {state.session.profile_name}\n"
-                f"IP: {ip} | Tempo: {elapsed}"
+                t(
+                    "tray.tooltip_active",
+                    status=status_label,
+                    profile=state.session.profile_name,
+                    ip=ip,
+                    elapsed=elapsed,
+                )
             )
         else:
-            self._header_action.setText(f"Status: {state.status_message}")
+            self._header_action.setText(t("tray.status_prefix", status=status_label))
             self._details_action.setVisible(False)
-            self._tray.setToolTip(f"SNXLinux — {state.status_message}")
+            self._tray.setToolTip(t("tray.tooltip_idle", status=status_label))
 
     def _handle_primary_action(self) -> None:
         if self._state.is_active_tunnel or self._state.is_busy:
@@ -281,6 +319,10 @@ class TrayController(QObject):
         target = self._selected_profile()
         if target is not None:
             self._on_connect_profile(target.id)
+
+    def _handle_reconnect_action(self) -> None:
+        if self._on_reconnect is not None and self._state.is_active_tunnel:
+            self._on_reconnect()
 
     def _handle_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (

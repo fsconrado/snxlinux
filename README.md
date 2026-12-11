@@ -12,12 +12,13 @@
   <a href="https://github.com/fsconrado/snxlinux/actions/workflows/tests.yml">
     <img src="https://github.com/fsconrado/snxlinux/actions/workflows/tests.yml/badge.svg" alt="Tests" />
   </a>
-  <a href="https://github.com/fsconrado/snxlinux/releases/tag/v1.4.3">
-    <img src="https://img.shields.io/badge/vers%C3%A3o-v1.4.3-0284C7" alt="Versão v1.4.3" />
+  <a href="https://github.com/fsconrado/snxlinux/releases/tag/v1.5.0">
+    <img src="https://img.shields.io/badge/vers%C3%A3o-v1.5.0-0284C7" alt="Versão v1.5.0" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-16A34A" alt="Licença MIT" />
   </a>
+  <img src="https://img.shields.io/badge/Idiomas-10%20ao%20vivo-7C3AED" alt="10 Idiomas" />
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/UI-PySide6%20%2F%20Qt6-41CD52" alt="PySide6 / Qt6" />
   <img src="https://img.shields.io/badge/SO-Linux-FCC624?logo=linux&logoColor=black" alt="Linux" />
@@ -25,11 +26,12 @@
 
 <p align="center">
   <a href="#galeria-de-interfaces">Interfaces</a> •
+  <a href="#10-idiomas-com-tradu%C3%A7%C3%A3o-din%C3%A2mica-ao-vivo">10 Idiomas</a> •
+  <a href="#monitoramento-de-seguran%C3%A7a-e-atualiza%C3%A7%C3%B5es-opt-in">Segurança</a> •
   <a href="#recursos-principais">Recursos</a> •
   <a href="#1-pr%C3%A9-requisitos-do-sistema">Pré-requisitos</a> •
   <a href="#2-instala%C3%A7%C3%A3o-r%C3%A1pida">Instalação</a> •
-  <a href="SECURITY.md">Segurança</a> •
-  <a href="CONTRIBUTING.md">Contribuir</a> •
+  <a href="SECURITY.md">Política de Segurança</a> •
   <a href="#autor-cr%C3%A9ditos-e-apoio">Apoiar</a>
 </p>
 
@@ -37,30 +39,37 @@
 
 O **SNXLinux** é uma interface gráfica nativa em **Python 3.11+ / PySide6 (Qt6)** feita para controlar o motor **`snx-rs` (`snxctl` + serviço `systemd`)** sem precisar lidar com comandos manuais no terminal, arquivos `.conf` na mão ou senhas em texto puro.
 
-Pensado para atender desde usuários iniciantes (preencher servidor, usuário, senha e clicar em conectar) até administradores que precisam de rotas customizadas, controle de MTU, transporte IPsec e logs sanitizados em tempo real.
+Projetado para atender desde usuários iniciantes (preencher servidor, usuário, senha e clicar em conectar) até administradores que precisam de rotas customizadas, controle de MTU, transporte IPsec, reconexão em 1 clique, monitoramento de segurança opt-in e logs sanitizados em tempo real.
 
 ---
 
 ## Galeria de Interfaces
 
-Alterne **ao vivo** pelo botão **`Visual ▾`** na própria janela entre **4 layouts** e **2 temas** (Escuro Minimalista e Claro / Nativo):
+Alterne **ao vivo** pelo botão **`Visual ▾`** na própria janela ou pelo ícone da bandeja entre **4 layouts** e **2 temas** (**Preto Minimalista** padrão e **Claro / Nativo**):
+
+| Layout | Descrição |
+| --- | --- |
+| **Botão Central — Simples / Zen (Padrão)** | Anel central interativo com status em tempo real, cronômetro, telemetria e botão **Reconectar (`↻`)**. |
+| **Cartões de Perfil — Prático** | Lista minimalista com switch individual, telemetria inline no card ativo, botão **Reconectar (`↻`)** e menu de contexto. |
+| **Barra Ultra-Compacta + Abas** | Mínimo espaço na tela com gaveta retrátil (`Perfil` \| `Logs`) e ação **Reconectar (`↻`)** integrada. |
+| **Completa — Sidebar, Editor e Logs** | Visualização clássica completa com organização progressiva em 3 camadas, banner de status e console de logs em tempo real. |
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <strong>Cartões de Perfil — Prático (Alt. A)</strong><br />
-      <sub>Switch individual com telemetria inline no card ativo</sub><br /><br />
-      <img src="docs/screenshots/layout_cards_dark.png" alt="SNXLinux Modo Cartões (Tema Escuro)" width="320" />
+      <strong>Botão Central — Simples / Zen (Padrão)</strong><br />
+      <sub>Tema Preto Minimalista com foco absoluto no anel central e cadeado de status</sub><br /><br />
+      <img src="docs/screenshots/layout_hero_dark.png" alt="SNXLinux Botão Central (Tema Preto Minimalista)" width="310" />
     </td>
     <td align="center" width="50%">
-      <strong>Botão Central — Zen (Alt. B)</strong><br />
-      <sub>Tema Claro / Nativo com foco absoluto no anel de conexão</sub><br /><br />
-      <img src="docs/screenshots/layout_hero_light.png" alt="SNXLinux Botão Central (Tema Claro)" width="310" />
+      <strong>Cartões de Perfil — Prático</strong><br />
+      <sub>Tema Claro / Nativo com switch individual e telemetria inline</sub><br /><br />
+      <img src="docs/screenshots/layout_cards_light.png" alt="SNXLinux Modo Cartões (Tema Claro)" width="320" />
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <strong>Barra Ultra-Compacta + Abas (Alt. C)</strong><br />
+      <strong>Barra Ultra-Compacta + Abas</strong><br />
       <sub>Mínimo espaço na tela com gaveta retrátil (<code>Perfil</code> | <code>Logs</code>)</sub><br /><br />
       <img src="docs/screenshots/layout_compact_dark.png" alt="SNXLinux Barra Compacta" width="380" />
     </td>
@@ -74,12 +83,44 @@ Alterne **ao vivo** pelo botão **`Visual ▾`** na própria janela entre **4 la
 
 ---
 
+## 10 Idiomas com Tradução Dinâmica Ao Vivo
+
+Na primeira abertura, o **SNXLinux** detecta automaticamente o idioma do sistema operacional (`LC_ALL` / `LANG` / `locale`) com fallback seguro para **English (`en`)**. Ao trocar o idioma em **Configurações → Geral**, **toda a interface visível é retraduzida imediatamente sem reiniciar** (janelas, 4 layouts, status da conexão, menus, System Tray, editor de perfis, logs e configurações):
+
+| Código | Idioma | Código | Idioma |
+| --- | --- | --- | --- |
+| `pt-BR` | Português (Brasil) | `de` | Deutsch |
+| `en` | English *(fallback padrão)* | `nl` | Nederlands |
+| `es` | Español | `ru` | Русский |
+| `fr` | Français | `zh` | 中文 (简体) |
+| `it` | Italiano | `ja` | 日本語 |
+
+---
+
+## Monitoramento de Segurança e Atualizações (Opt-in)
+
+Recurso **100% opcional e desabilitado por padrão** (`security_monitor_enabled = false`), concentrado exclusivamente na aba **Configurações → Segurança**, sem banners vermelhos ou pop-ups invasivos na tela principal:
+
+- **Atalho discreto de escudo:** quando ativado pelo usuário, um pequeno ícone de escudo aparece no topo dos 4 layouts (com indicador sutil se houver alerta ativo), abrindo diretamente a aba **Segurança**.
+- **Execução isolada da VPN:** consultas rodam em segundo plano (`12h`, `24h` padrão, `7 dias` ou manual em **Verificar Agora**); falhas de rede nunca atrasam nem derrubam o túnel VPN.
+- **Whitelist estrita HTTPS (`TrustedReferenceSources`):** aceita exclusivamente **HTTPS** para domínios oficiais:
+  - `github.com` / `api.github.com` (repositório oficial do `snx-rs` e do `SNXLinux`)
+  - `osv.dev` / `api.osv.dev` (banco oficial de vulnerabilidades do Google)
+- **Zero falsos positivos:** verifica `patched_versions` e `first_patched_version`, descartando automaticamente alertas já corrigidos na versão instalada, e remove marcações Markdown cruas dos resumos.
+- **Gerenciamento de alertas:** cada alerta pode ser **Ignorado** (persistido por ID) e restaurado a qualquer momento em **Restaurar ignorados (N)**.
+- **Políticas diferenciadas de ação:**
+  - **Próprio app (`SNXLinux`):** política `report_to_developer` — exibe resumo e botão **Reportar ao desenvolvedor (GitHub)** abrindo Issue pré-preenchida (sem dados pessoais ou credenciais).
+  - **Biblioteca externa (`snx-rs`):** política `managed_external_update` — exibe fonte oficial, confirmação explícita de responsabilidade (destacando a preferência manual), **backup automático** antes de **Atualizar**, opção **Reverter para `X.Y.Z`** e botão destrutivo **Excluir antiga (`X.Y.Z`)**. Escopo rígido na whitelist `{"snx-rs"}`: nunca toca em arquivos/pacotes fora do `snx-rs` e da pasta de backup do app.
+
+---
+
 ## Recursos Principais
 
 - **UX Progressiva em 3 Níveis (sem restringir ninguém):**
   1. **Essencial:** Nome do Perfil, Servidor, Porta, Detectar Servidor, Usuário, Senha e Keyring.
   2. **Conexão e Certificados (1 clique):** Autenticação (`Auto`, Senha, Senha + Token/OTP, Certificado `.p12`/`.pfx`, SAML/SSO), `login-type`, Protocolo (`SSL` / `IPsec`), IKEv1/IKEv2, ignorar certificado autoassinado e CA customizada.
   3. **Avançado (1 clique):** Health-Check TCP, `ike-persist`, **Rotas adicionais** (normaliza IPv4 sem máscara automaticamente para `/32` evitando conflito com Wi-Fi local), **MTU** (`1350` / `Auto`), transporte IPsec (`udp` / `tcpt` / `kernel`), `set-routing-domains`, `default-route`, `disable-ipv6`, reconexão automática/persistente e argumentos extras.
+- **Reconectar em 1 clique (`↻`):** ação manual de desconectar e reconectar de forma limpa disponível na bandeja do sistema e nos 4 layouts quando conectado ou degradado.
 - **Ícone dinâmico na bandeja do sistema (`QSystemTrayIcon`) e barra de tarefas:**
   - **Vermelho (cadeado aberto):** Desconectado
   - **Vermelho escuro (cadeado aberto com `✕`):** Erro na conexão
@@ -149,7 +190,7 @@ Execute procurando por **SNXLinux** no menu de aplicativos ou pelo terminal (`~/
 
 ## 3. Modo Simulação (`SNXLINUX_MOCK=1`)
 
-Para testar toda a interface gráfica, troca de layouts, tema claro/escuro, fluxo de MFA/OTP e logs sem precisar do `snx-rs` instalado:
+Para testar toda a interface gráfica, troca de layouts, tema claro/escuro, tradução ao vivo nos 10 idiomas, fluxo de MFA/OTP e logs sem precisar do `snx-rs` instalado:
 
 ```bash
 SNXLINUX_MOCK=1 .venv/bin/python -m snxlinux

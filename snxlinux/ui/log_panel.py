@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from snxlinux.core.i18n import t
 from snxlinux.core.models import LogEntry, LogLevel
 
 
@@ -41,20 +42,20 @@ class LogPanelWidget(QFrame):
         toolbar = QHBoxLayout()
         toolbar.setSpacing(8)
 
-        title = QLabel("Logs em Tempo Real")
-        title.setObjectName("SectionHeader")
-        toolbar.addWidget(title)
+        self._title_lbl = QLabel(t("logs.title"))
+        self._title_lbl.setObjectName("SectionHeader")
+        toolbar.addWidget(self._title_lbl)
 
         toolbar.addStretch(1)
 
         self._search_edit = QLineEdit()
-        self._search_edit.setPlaceholderText("Filtrar logs...")
+        self._search_edit.setPlaceholderText(t("logs.filter_placeholder"))
         self._search_edit.setMaximumWidth(220)
         self._search_edit.textChanged.connect(self._rerender)
         toolbar.addWidget(self._search_edit)
 
         self._level_combo = QComboBox()
-        self._level_combo.addItem("Todos", None)
+        self._level_combo.addItem(t("logs.all"), None)
         self._level_combo.addItem("DEBUG", LogLevel.DEBUG.value)
         self._level_combo.addItem("INFO", LogLevel.INFO.value)
         self._level_combo.addItem("WARNING", LogLevel.WARNING.value)
@@ -62,17 +63,17 @@ class LogPanelWidget(QFrame):
         self._level_combo.currentIndexChanged.connect(self._rerender)
         toolbar.addWidget(self._level_combo)
 
-        self._autoscroll_check = QCheckBox("Auto-scroll")
+        self._autoscroll_check = QCheckBox(t("logs.autoscroll"))
         self._autoscroll_check.setChecked(True)
         toolbar.addWidget(self._autoscroll_check)
 
-        copy_btn = QPushButton("Copiar")
-        copy_btn.clicked.connect(self._copy_logs)
-        toolbar.addWidget(copy_btn)
+        self._copy_btn = QPushButton(t("common.copy"))
+        self._copy_btn.clicked.connect(self._copy_logs)
+        toolbar.addWidget(self._copy_btn)
 
-        clear_btn = QPushButton("Limpar")
-        clear_btn.clicked.connect(self._on_clear_requested)
-        toolbar.addWidget(clear_btn)
+        self._clear_btn = QPushButton(t("common.clear"))
+        self._clear_btn.clicked.connect(self._on_clear_requested)
+        toolbar.addWidget(self._clear_btn)
 
         root.addLayout(toolbar)
 
@@ -81,6 +82,14 @@ class LogPanelWidget(QFrame):
         self._text.setReadOnly(True)
         self._text.setMaximumBlockCount(2000)
         root.addWidget(self._text, 1)
+
+    def retranslate_ui(self) -> None:
+        self._title_lbl.setText(t("logs.title"))
+        self._search_edit.setPlaceholderText(t("logs.filter_placeholder"))
+        self._level_combo.setItemText(0, t("logs.all"))
+        self._autoscroll_check.setText(t("logs.autoscroll"))
+        self._copy_btn.setText(t("common.copy"))
+        self._clear_btn.setText(t("common.clear"))
 
     def set_entries(self, entries: list[LogEntry]) -> None:
         self._entries = list(entries)

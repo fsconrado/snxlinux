@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from snxlinux import APP_NAME, __version__
 from snxlinux.core.backend import SnxRsBackend
+from snxlinux.core.i18n import get_language, set_language, t
 from snxlinux.core.models import (
     AppSettings,
     ConnectionState,
@@ -40,6 +41,7 @@ from snxlinux.core.models import (
     UITheme,
     VPNProfile,
 )
+from snxlinux.core.security_monitor import SecurityCheckReport
 from snxlinux.core.vpn_store import VPNStore
 from snxlinux.ui.async_bridge import AsyncLoopRunner, QtStoreBridge
 from snxlinux.ui.diagnostics_banner import DiagnosticsBanner
@@ -50,6 +52,7 @@ from snxlinux.ui.minimal_views import (
     CompactTabsView,
     HeroRingView,
     ProfileCardsView,
+    SecurityShortcutButton,
 )
 from snxlinux.ui.profile_editor import ProfileEditorWidget
 from snxlinux.ui.settings_dialog import SettingsDialog
@@ -108,6 +111,8 @@ class MainWindow(QMainWindow):
     _gateway_result_signal = Signal(object, object)
     _diag_test_result_signal = Signal(object, object)
     _email_test_result_signal = Signal(object, bool, str)
+    _security_action_result_signal = Signal(bool, str)
+    ui_language_changed = Signal(str)
 
     def __init__(
         self,
@@ -123,13 +128,16 @@ class MainWindow(QMainWindow):
         self._allow_quit = False
         self._loaded_profile_id: Optional[UUID] = None
         self._mfa_dialog: Optional[MFAPromptDialog] = None
+        self._settings_dialog: Optional[SettingsDialog] = None
         self._is_compact = False
         self._current_layout: UILayoutMode = store.settings.ui_layout
         self._current_theme: Optional[UITheme] = None
+        self._current_language: str = store.settings.language
         self._active_subview_mode: Optional[str] = None
         self._panel_mount_target = "classic"
 
-        self.setWindowTitle(f"{APP_NAME} — Gerenciador VPN Check Point")
+        set_language(self._current_language)
+        self.setWindowTitle(t("app.window_title"))
 
         central = QWidget()
         central.setObjectName("CentralRoot")
@@ -156,11 +164,9 @@ class MainWindow(QMainWindow):
         self._mock_banner.setObjectName("MockBanner")
         mock_layout = QHBoxLayout(self._mock_banner)
         mock_layout.setContentsMargins(12, 7, 12, 7)
-        mock_lbl = QLabel(
-            "Modo Simulação (MockVPNBackend) ativo — conexões e túnel estão simulados."
-        )
-        mock_lbl.setObjectName("MockBannerText")
-        mock_layout.addWidget(mock_lbl)
+        self._mock_lbl = QLabel(t("banner.mock_active"))
+        self._mock_lbl.setObjectName("MockBannerText")
+        mock_layout.addWidget(self._mock_lbl)
         banners_layout.addWidget(self._mock_banner)
 
         banners_outer.addWidget(ClampedContentWidget(banners_inner, max_width=920))
@@ -191,9 +197,11 @@ class MainWindow(QMainWindow):
             on_delete_profile=self._confirm_delete_profile,
             on_new_profile=self._create_new_profile,
             on_open_logs=lambda: self._open_subview("logs"),
-            on_open_settings=lambda: self.open_settings_dialog(0),
-            on_open_about=lambda: self.open_settings_dialog(2),
+            on_open_settings=lambda: self.open_settings_dialog(SettingsDialog.TAB_GENERAL),
+            on_open_about=lambda: self.open_settings_dialog(SettingsDialog.TAB_ABOUT),
             on_open_appearance=self.open_appearance_menu,
+            on_reconnect_profile=self.reconnect_profile_by_id,
+            on_open_security=lambda: self.open_settings_dialog(SettingsDialog.TAB_SECURITY),
         )
         self._hero_view = HeroRingView(
             on_profile_changed=self._select_profile_by_id,
@@ -203,9 +211,11 @@ class MainWindow(QMainWindow):
                 "editor", self._store.selected_profile_id
             ),
             on_open_logs=lambda: self._open_subview("logs"),
-            on_open_settings=lambda: self.open_settings_dialog(0),
-            on_open_about=lambda: self.open_settings_dialog(2),
+            on_open_settings=lambda: self.open_settings_dialog(SettingsDialog.TAB_GENERAL),
+            on_open_about=lambda: self.open_settings_dialog(SettingsDialog.TAB_ABOUT),
             on_open_appearance=self.open_appearance_menu,
+            on_reconnect=self.reconnect_vpn,
+            on_open_security=lambda: self.open_settings_dialog(SettingsDialog.TAB_SECURITY),
         )
         self._compact_tabs_view = CompactTabsView(
             on_profile_changed=self._select_profile_by_id,
@@ -213,10 +223,12 @@ class MainWindow(QMainWindow):
             on_new_profile=self._create_new_profile,
             on_duplicate_profile=self._duplicate_selected_profile,
             on_delete_profile=self._delete_selected_profile,
-            on_open_settings=lambda: self.open_settings_dialog(0),
-            on_open_about=lambda: self.open_settings_dialog(2),
+            on_open_settings=lambda: self.open_settings_dialog(SettingsDialog.TAB_GENERAL),
+            on_open_about=lambda: self.open_settings_dialog(SettingsDialog.TAB_ABOUT),
             on_drawer_toggled=self._on_compact_drawer_toggled,
             on_open_appearance=self.open_appearance_menu,
+            on_reconnect=self.reconnect_vpn,
+            on_open_security=lambda: self.open_settings_dialog(SettingsDialog.TAB_SECURITY),
         )
         self._subview_page = self._build_subview_page()
 
@@ -230,6 +242,7 @@ class MainWindow(QMainWindow):
         self._gateway_result_signal.connect(self._on_gateway_result_ready)
         self._diag_test_result_signal.connect(self._on_diag_test_result_ready)
         self._email_test_result_signal.connect(self._on_email_test_result_ready)
+        self._security_action_result_signal.connect(self._on_security_action_result_ready)
 
         # Conecta ponte Store -> UI
         self._bridge.state_changed.connect(self._on_state_changed)
@@ -238,6 +251,7 @@ class MainWindow(QMainWindow):
         self._bridge.logs_cleared.connect(self._on_logs_cleared)
         self._bridge.settings_changed.connect(self._on_settings_changed)
         self._bridge.diagnostics_changed.connect(self._on_diagnostics_changed)
+        self._bridge.security_changed.connect(self._on_security_changed)
 
         # Estado inicial
         self._log_panel.set_entries(self._store.logs)
@@ -249,6 +263,7 @@ class MainWindow(QMainWindow):
         initial_compact = self._store.settings.compact_mode and bool(self._store.profiles)
         self.set_compact_mode(initial_compact, persist=False)
         self.apply_ui_preferences(self._store.settings, force=True)
+        self._refresh_security_indicators()
 
     def _build_classic_page(self) -> QWidget:
         page = QWidget()
@@ -268,11 +283,11 @@ class MainWindow(QMainWindow):
         title.setObjectName("AppTitle")
         side_layout.addWidget(title)
 
-        subtitle = QLabel(f"Check Point • snx-rs  v{__version__}")
-        subtitle.setObjectName("AppSubtitle")
-        side_layout.addWidget(subtitle)
+        self._sidebar_subtitle = QLabel(t("app.subtitle", version=__version__))
+        self._sidebar_subtitle.setObjectName("AppSubtitle")
+        side_layout.addWidget(self._sidebar_subtitle)
 
-        self._new_profile_btn = QPushButton("+ Novo Perfil")
+        self._new_profile_btn = QPushButton(t("common.new_profile"))
         self._new_profile_btn.setObjectName("PrimaryButton")
         self._new_profile_btn.clicked.connect(self._create_new_profile)
         side_layout.addWidget(self._new_profile_btn)
@@ -286,8 +301,8 @@ class MainWindow(QMainWindow):
 
         side_actions = QHBoxLayout()
         side_actions.setSpacing(8)
-        self._settings_btn = QPushButton("Configurações")
-        self._settings_btn.clicked.connect(lambda: self.open_settings_dialog(0))
+        self._settings_btn = QPushButton(t("nav.settings"))
+        self._settings_btn.clicked.connect(lambda: self.open_settings_dialog(SettingsDialog.TAB_GENERAL))
         side_actions.addWidget(self._settings_btn, 1)
         side_layout.addLayout(side_actions)
 
@@ -316,33 +331,43 @@ class MainWindow(QMainWindow):
         )
         compact_layout.addWidget(self._compact_profile_combo, 1)
 
-        self._expand_btn = QPushButton("Expandir Configurações ▾")
+        self._expand_btn = QPushButton(t("classic.expand_btn"))
         self._expand_btn.setObjectName("PrimaryButton")
         self._expand_btn.clicked.connect(lambda: self.set_compact_mode(False))
         compact_layout.addWidget(self._expand_btn)
 
-        self._compact_visual_btn = QPushButton("Visual ▾")
+        self._compact_visual_btn = QPushButton(t("ui.visual_btn"))
         self._compact_visual_btn.setObjectName("CompactChipButton")
-        self._compact_visual_btn.setToolTip("Alterar layout da janela e tema")
+        self._compact_visual_btn.setToolTip(t("ui.visual_tooltip"))
         self._compact_visual_btn.clicked.connect(
             lambda: self.open_appearance_menu(self._compact_visual_btn)
         )
         compact_layout.addWidget(self._compact_visual_btn)
 
-        self._compact_logs_btn = QPushButton("Logs")
+        self._compact_security_btn = SecurityShortcutButton()
+        self._compact_security_btn.clicked.connect(
+            lambda: self.open_settings_dialog(SettingsDialog.TAB_SECURITY)
+        )
+        compact_layout.addWidget(self._compact_security_btn)
+
+        self._compact_logs_btn = QPushButton(t("nav.logs"))
         self._compact_logs_btn.clicked.connect(self.focus_logs)
         compact_layout.addWidget(self._compact_logs_btn)
 
         self._compact_settings_btn = QPushButton("⚙")
-        self._compact_settings_btn.setToolTip("Configurações")
+        self._compact_settings_btn.setToolTip(t("nav.settings"))
         self._compact_settings_btn.setFixedWidth(38)
-        self._compact_settings_btn.clicked.connect(lambda: self.open_settings_dialog(0))
+        self._compact_settings_btn.clicked.connect(
+            lambda: self.open_settings_dialog(SettingsDialog.TAB_GENERAL)
+        )
         compact_layout.addWidget(self._compact_settings_btn)
 
         self._compact_about_btn = QPushButton("i")
-        self._compact_about_btn.setToolTip(f"Sobre o {APP_NAME}")
+        self._compact_about_btn.setToolTip(t("nav.about_app", app=APP_NAME))
         self._compact_about_btn.setFixedWidth(34)
-        self._compact_about_btn.clicked.connect(lambda: self.open_settings_dialog(2))
+        self._compact_about_btn.clicked.connect(
+            lambda: self.open_settings_dialog(SettingsDialog.TAB_ABOUT)
+        )
         compact_layout.addWidget(self._compact_about_btn)
 
         right_layout.addWidget(self._compact_bar)
@@ -353,26 +378,34 @@ class MainWindow(QMainWindow):
         expanded_layout.setContentsMargins(0, 0, 0, 0)
         expanded_layout.setSpacing(8)
 
-        expanded_label = QLabel("Gerenciamento de Perfis & Logs")
-        expanded_label.setObjectName("FieldLabel")
-        expanded_layout.addWidget(expanded_label)
+        self._expanded_label = QLabel(t("classic.manage_header"))
+        self._expanded_label.setObjectName("FieldLabel")
+        expanded_layout.addWidget(self._expanded_label)
         expanded_layout.addStretch(1)
 
-        self._expanded_visual_btn = QPushButton("Visual ▾")
+        self._expanded_visual_btn = QPushButton(t("ui.visual_btn"))
         self._expanded_visual_btn.setObjectName("CompactChipButton")
-        self._expanded_visual_btn.setToolTip("Alterar layout da janela e tema")
+        self._expanded_visual_btn.setToolTip(t("ui.visual_tooltip"))
         self._expanded_visual_btn.clicked.connect(
             lambda: self.open_appearance_menu(self._expanded_visual_btn)
         )
         expanded_layout.addWidget(self._expanded_visual_btn)
 
+        self._expanded_security_btn = SecurityShortcutButton()
+        self._expanded_security_btn.clicked.connect(
+            lambda: self.open_settings_dialog(SettingsDialog.TAB_SECURITY)
+        )
+        expanded_layout.addWidget(self._expanded_security_btn)
+
         self._expanded_about_btn = QPushButton("i")
-        self._expanded_about_btn.setToolTip(f"Sobre o {APP_NAME}")
+        self._expanded_about_btn.setToolTip(t("nav.about_app", app=APP_NAME))
         self._expanded_about_btn.setFixedWidth(34)
-        self._expanded_about_btn.clicked.connect(lambda: self.open_settings_dialog(2))
+        self._expanded_about_btn.clicked.connect(
+            lambda: self.open_settings_dialog(SettingsDialog.TAB_ABOUT)
+        )
         expanded_layout.addWidget(self._expanded_about_btn)
 
-        self._collapse_btn = QPushButton("Modo Compacto ▴")
+        self._collapse_btn = QPushButton(t("classic.collapse_btn"))
         self._collapse_btn.clicked.connect(lambda: self.set_compact_mode(True))
         expanded_layout.addWidget(self._collapse_btn)
 
@@ -381,6 +414,7 @@ class MainWindow(QMainWindow):
         self._status_card = StatusCardWidget(
             on_connect_clicked=self._handle_connect_clicked,
             on_disconnect_clicked=self._handle_disconnect_clicked,
+            on_reconnect_clicked=self.reconnect_vpn,
         )
         right_layout.addWidget(self._status_card)
 
@@ -413,11 +447,11 @@ class MainWindow(QMainWindow):
         h_layout.setContentsMargins(14, 10, 14, 10)
         h_layout.setSpacing(8)
 
-        self._subview_back_btn = QPushButton("← Voltar")
+        self._subview_back_btn = QPushButton(t("common.back"))
         self._subview_back_btn.clicked.connect(self._close_subview)
         h_layout.addWidget(self._subview_back_btn)
 
-        self._subview_title = QLabel("Editar Perfil")
+        self._subview_title = QLabel(t("classic.subview_editor"))
         self._subview_title.setObjectName("SectionHeader")
         h_layout.addWidget(self._subview_title)
         h_layout.addStretch(1)
@@ -427,16 +461,16 @@ class MainWindow(QMainWindow):
         pa_layout.setContentsMargins(0, 0, 0, 0)
         pa_layout.setSpacing(6)
 
-        sub_new = QPushButton("+ Novo")
-        sub_new.setObjectName("PrimaryButton")
-        sub_new.clicked.connect(self._create_new_profile)
-        pa_layout.addWidget(sub_new)
+        self._subview_new_btn = QPushButton(t("common.new"))
+        self._subview_new_btn.setObjectName("PrimaryButton")
+        self._subview_new_btn.clicked.connect(self._create_new_profile)
+        pa_layout.addWidget(self._subview_new_btn)
 
-        self._subview_dup_btn = QPushButton("Duplicar")
+        self._subview_dup_btn = QPushButton(t("common.duplicate"))
         self._subview_dup_btn.clicked.connect(self._duplicate_selected_profile)
         pa_layout.addWidget(self._subview_dup_btn)
 
-        self._subview_del_btn = QPushButton("Excluir")
+        self._subview_del_btn = QPushButton(t("common.delete"))
         self._subview_del_btn.setObjectName("DangerButton")
         self._subview_del_btn.clicked.connect(self._delete_selected_profile)
         pa_layout.addWidget(self._subview_del_btn)
@@ -464,7 +498,7 @@ class MainWindow(QMainWindow):
         return self._current_layout
 
     def apply_ui_preferences(self, settings: AppSettings, force: bool = False) -> None:
-        """Aplica tema visual e layout de interface imediatamente sem reiniciar."""
+        """Aplica tema visual, idioma e layout de interface imediatamente sem reiniciar."""
         theme = settings.ui_theme
         if force or self._current_theme != theme:
             self._current_theme = theme
@@ -475,9 +509,66 @@ class MainWindow(QMainWindow):
             self._cards_view.set_dark_mode(is_dark)
             self._hero_view.set_dark_mode(is_dark)
             self._compact_tabs_view.set_dark_mode(is_dark)
+            self._compact_security_btn.set_dark_mode(is_dark)
+            self._expanded_security_btn.set_dark_mode(is_dark)
+
+        if force or self._current_language != settings.language:
+            self._current_language = settings.language
+            set_language(settings.language)
+            self.retranslate_ui()
 
         if force or self._current_layout != settings.ui_layout:
             self.set_ui_layout(settings.ui_layout)
+
+        self._refresh_security_indicators()
+
+    def retranslate_ui(self) -> None:
+        """Retraduz toda a interface visível ao vivo após troca de idioma."""
+        self.setWindowTitle(t("app.window_title"))
+        self._mock_lbl.setText(t("banner.mock_active"))
+
+        self._sidebar_subtitle.setText(t("app.subtitle", version=__version__))
+        self._new_profile_btn.setText(t("common.new_profile"))
+        self._settings_btn.setText(t("nav.settings"))
+
+        self._expand_btn.setText(t("classic.expand_btn"))
+        self._compact_visual_btn.setText(t("ui.visual_btn"))
+        self._compact_visual_btn.setToolTip(t("ui.visual_tooltip"))
+        self._compact_security_btn.retranslate_ui()
+        self._compact_logs_btn.setText(t("nav.logs"))
+        self._compact_settings_btn.setToolTip(t("nav.settings"))
+        self._compact_about_btn.setToolTip(t("nav.about_app", app=APP_NAME))
+
+        self._expanded_label.setText(t("classic.manage_header"))
+        self._expanded_visual_btn.setText(t("ui.visual_btn"))
+        self._expanded_visual_btn.setToolTip(t("ui.visual_tooltip"))
+        self._expanded_security_btn.retranslate_ui()
+        self._expanded_about_btn.setToolTip(t("nav.about_app", app=APP_NAME))
+        self._collapse_btn.setText(t("classic.collapse_btn"))
+
+        self._subview_back_btn.setText(t("common.back"))
+        self._subview_new_btn.setText(t("common.new"))
+        self._subview_dup_btn.setText(t("common.duplicate"))
+        self._subview_del_btn.setText(t("common.delete"))
+        if self._active_subview_mode == "editor":
+            self._subview_title.setText(t("classic.subview_editor"))
+        elif self._active_subview_mode == "logs":
+            self._subview_title.setText(t("classic.subview_logs"))
+        else:
+            self._subview_title.setText(t("classic.subview_editor"))
+
+        self._editor.retranslate_ui()
+        self._log_panel.retranslate_ui()
+        self._status_card.retranslate_ui()
+        self._diagnostics_banner.retranslate_ui()
+        self._cards_view.retranslate_ui()
+        self._hero_view.retranslate_ui()
+        self._compact_tabs_view.retranslate_ui()
+
+        self._rebuild_compact_combo(self._store.profiles, self._store.selected_profile_id)
+        self._refresh_all_status_views()
+        self._refresh_security_indicators()
+        self.ui_language_changed.emit(get_language())
 
     def set_ui_layout(self, layout: UILayoutMode) -> None:
         """Alterna dinamicamente entre Alternativas A, B, C e Clássico."""
@@ -539,14 +630,14 @@ class MainWindow(QMainWindow):
             else:
                 self._sync_editor_to_selected()
             self._mount_shared_panels("subview_editor")
-            self._subview_title.setText("Configuração do Perfil")
+            self._subview_title.setText(t("classic.subview_editor"))
             self._subview_profile_actions.setVisible(True)
             has_sel = self._store.selected_profile_id is not None
             self._subview_dup_btn.setEnabled(has_sel)
             self._subview_del_btn.setEnabled(has_sel)
         else:
             self._mount_shared_panels("subview_logs")
-            self._subview_title.setText("Logs em Tempo Real")
+            self._subview_title.setText(t("classic.subview_logs"))
             self._subview_profile_actions.setVisible(False)
 
         self._active_subview_mode = mode
@@ -579,19 +670,19 @@ class MainWindow(QMainWindow):
         """Constrói menu rápido direto na janela para troca de interface e tema."""
         menu = QMenu(self)
 
-        header_layout = QAction("Estilo da Interface", menu)
+        header_layout = QAction(t("ui.layout_header"), menu)
         header_layout.setEnabled(False)
         menu.addAction(header_layout)
 
         layout_group = QActionGroup(menu)
         layout_group.setExclusive(True)
-        for mode, label in (
-            (UILayoutMode.CARDS, "Cartões de Perfil — Prático (Alt. A)"),
-            (UILayoutMode.HERO_RING, "Botão Central — Simples / Zen (Alt. B)"),
-            (UILayoutMode.COMPACT_BAR, "Barra Ultra-Compacta + Abas (Alt. C)"),
-            (UILayoutMode.CLASSIC, "Completa — Sidebar, Editor e Logs (Avançado)"),
+        for mode, key in (
+            (UILayoutMode.HERO_RING, "ui.layout.hero_ring"),
+            (UILayoutMode.CARDS, "ui.layout.cards"),
+            (UILayoutMode.COMPACT_BAR, "ui.layout.compact_bar"),
+            (UILayoutMode.CLASSIC, "ui.layout.classic"),
         ):
-            act = QAction(label, menu)
+            act = QAction(t(key), menu)
             act.setCheckable(True)
             act.setChecked(self._store.settings.ui_layout == mode)
             act.triggered.connect(lambda _c=False, m=mode: self._store.set_ui_layout(m))
@@ -600,17 +691,17 @@ class MainWindow(QMainWindow):
 
         menu.addSeparator()
 
-        header_theme = QAction("Tema Visual", menu)
+        header_theme = QAction(t("ui.theme_header"), menu)
         header_theme.setEnabled(False)
         menu.addAction(header_theme)
 
         theme_group = QActionGroup(menu)
         theme_group.setExclusive(True)
-        for th, label in (
-            (UITheme.DARK, "Escuro Minimalista"),
-            (UITheme.LIGHT, "Claro / Nativo"),
+        for th, key in (
+            (UITheme.DARK, "ui.theme.dark"),
+            (UITheme.LIGHT, "ui.theme.light"),
         ):
-            act = QAction(label, menu)
+            act = QAction(t(key), menu)
             act.setCheckable(True)
             act.setChecked(self._store.settings.ui_theme == th)
             act.triggered.connect(lambda _c=False, t=th: self._store.set_ui_theme(t))
@@ -726,6 +817,87 @@ class MainWindow(QMainWindow):
             self._open_subview("logs")
         self.show_and_focus()
 
+    def _preview_language_change(self, lang_code: str) -> None:
+        set_language(lang_code)
+        self._current_language = lang_code
+        self.retranslate_ui()
+
+    def _toggle_security_monitor_live(self, enabled: bool, interval_hours: int) -> None:
+        self._store.settings.security_monitor_enabled = enabled
+        self._store.settings.security_check_interval_hours = interval_hours
+        self._store.settings_repo.save(self._store.settings)
+        if enabled:
+            self._loop_runner.loop.call_soon_threadsafe(
+                self._store.start_security_scheduler
+            )
+        else:
+            self._loop_runner.loop.call_soon_threadsafe(
+                self._store.stop_security_scheduler
+            )
+        self._refresh_security_indicators()
+
+    def _trigger_security_check(self) -> None:
+        self._loop_runner.submit(self._store.check_security_now())
+
+    def _trigger_update_component(
+        self,
+        component: str,
+        download_url: str,
+        target_version: str,
+    ) -> None:
+        future = self._loop_runner.submit(
+            self._store.update_managed_component(component, download_url, target_version)
+        )
+
+        def on_done(fut: object) -> None:
+            try:
+                fut.result()  # type: ignore[attr-defined]
+                self._security_action_result_signal.emit(
+                    True, t("settings.security.action_success")
+                )
+            except Exception as exc:
+                self._security_action_result_signal.emit(
+                    False, t("settings.security.action_failed", error=exc)
+                )
+
+        future.add_done_callback(on_done)
+
+    def _trigger_rollback_component(self, component: str) -> None:
+        future = self._loop_runner.submit(self._store.rollback_managed_component(component))
+
+        def on_done(fut: object) -> None:
+            try:
+                fut.result()  # type: ignore[attr-defined]
+                self._security_action_result_signal.emit(
+                    True, t("settings.security.action_success")
+                )
+            except Exception as exc:
+                self._security_action_result_signal.emit(
+                    False, t("settings.security.action_failed", error=exc)
+                )
+
+        future.add_done_callback(on_done)
+
+    def _trigger_delete_old_backup(self, component: str) -> None:
+        future = self._loop_runner.submit(self._store.delete_old_component_backup(component))
+
+        def on_done(fut: object) -> None:
+            try:
+                fut.result()  # type: ignore[attr-defined]
+                self._security_action_result_signal.emit(
+                    True, t("settings.security.action_success")
+                )
+            except Exception as exc:
+                self._security_action_result_signal.emit(
+                    False, t("settings.security.action_failed", error=exc)
+                )
+
+        future.add_done_callback(on_done)
+
+    def _on_security_action_result_ready(self, ok: bool, message: str) -> None:
+        if self._settings_dialog is not None:
+            self._settings_dialog.show_security_action_feedback(ok, message)
+
     def open_settings_dialog(self, initial_tab: int = 0) -> None:
         dialog = SettingsDialog(
             settings=self._store.settings,
@@ -734,13 +906,26 @@ class MainWindow(QMainWindow):
             on_test_email=self._test_email_async,
             initial_tab=initial_tab,
             parent=self,
+            on_language_changed=self._preview_language_change,
+            security_report=self._store.security_report,
+            on_check_security=self._trigger_security_check,
+            on_toggle_security_monitor=self._toggle_security_monitor_live,
+            on_ignore_security_alert=self._store.ignore_security_alert,
+            on_restore_ignored_alerts=self._store.restore_ignored_security_alerts,
+            on_update_component=self._trigger_update_component,
+            on_rollback_component=self._trigger_rollback_component,
+            on_delete_old_backup=self._trigger_delete_old_backup,
         )
-        if dialog.exec():
-            new_settings = dialog.result_settings()
-            smtp_pwd = dialog.smtp_password()
-            self._loop_runner.submit(
-                self._store.save_settings(new_settings, smtp_password=smtp_pwd)
-            )
+        self._settings_dialog = dialog
+        try:
+            if dialog.exec():
+                new_settings = dialog.result_settings()
+                smtp_pwd = dialog.smtp_password()
+                self._loop_runner.submit(
+                    self._store.save_settings(new_settings, smtp_password=smtp_pwd)
+                )
+        finally:
+            self._settings_dialog = None
 
     def connect_profile_by_id(self, profile_id: UUID) -> None:
         self._store.select_profile(profile_id)
@@ -755,6 +940,28 @@ class MainWindow(QMainWindow):
 
     def disconnect_vpn(self) -> None:
         self._loop_runner.submit(self._store.disconnect())
+
+    def reconnect_vpn(self) -> None:
+        active_id = self._store.active_profile_id or self._store.selected_profile_id
+        password_override = (
+            self._editor.current_password()
+            if active_id is not None and self._loaded_profile_id == active_id
+            else None
+        )
+        self._loop_runner.submit(
+            self._store.reconnect(password_override=password_override)
+        )
+
+    def reconnect_profile_by_id(self, profile_id: UUID) -> None:
+        self._store.select_profile(profile_id)
+        password_override = (
+            self._editor.current_password()
+            if self._loaded_profile_id == profile_id
+            else None
+        )
+        self._loop_runner.submit(
+            self._store.reconnect(profile_id, password_override=password_override)
+        )
 
     # ==================== HANDLERS DE PERFIS, CONEXÃO & EDITOR ====================
 
@@ -827,16 +1034,21 @@ class MainWindow(QMainWindow):
         pid = UUID(str(item.data(Qt.ItemDataRole.UserRole)))
 
         menu = QMenu(self)
-        connect_act = QAction("Conectar", menu)
+        connect_act = QAction(t("action.connect"), menu)
         connect_act.triggered.connect(lambda: self.connect_profile_by_id(pid))
         menu.addAction(connect_act)
 
-        dup_act = QAction("Duplicar", menu)
+        if self._store.active_profile_id == pid and self._store.state.is_active_tunnel:
+            reconnect_act = QAction(t("action.reconnect"), menu)
+            reconnect_act.triggered.connect(lambda: self.reconnect_profile_by_id(pid))
+            menu.addAction(reconnect_act)
+
+        dup_act = QAction(t("common.duplicate"), menu)
         dup_act.triggered.connect(lambda: self._store.duplicate_profile(pid))
         menu.addAction(dup_act)
 
         menu.addSeparator()
-        del_act = QAction("Excluir", menu)
+        del_act = QAction(t("common.delete"), menu)
         del_act.triggered.connect(lambda: self._confirm_delete_profile(pid))
         menu.addAction(del_act)
 
@@ -848,8 +1060,8 @@ class MainWindow(QMainWindow):
             return
         reply = QMessageBox.question(
             self,
-            "Excluir Perfil",
-            f"Deseja excluir o perfil \"{profile.name}\" e remover sua senha salva do Keyring?",
+            t("classic.confirm_delete_title"),
+            t("classic.confirm_delete_msg", name=profile.name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1054,7 +1266,7 @@ class MainWindow(QMainWindow):
         try:
             self._compact_profile_combo.clear()
             if not profiles:
-                self._compact_profile_combo.addItem("Nenhum perfil salvo", None)
+                self._compact_profile_combo.addItem(t("classic.no_profile_saved"), None)
                 self._compact_profile_combo.setEnabled(False)
                 return
 
@@ -1143,6 +1355,31 @@ class MainWindow(QMainWindow):
         )
         self._update_banners_visibility()
         self._refresh_all_status_views()
+
+    def _on_security_changed(self, report: SecurityCheckReport) -> None:
+        self._refresh_security_indicators()
+        if self._settings_dialog is not None:
+            self._settings_dialog.refresh_security_report(
+                report,
+                self._store.settings.ignored_security_alerts,
+            )
+
+    def _refresh_security_indicators(self) -> None:
+        enabled = self._store.settings.security_monitor_enabled
+        alert_count = (
+            len(
+                self._store.security_report.visible_alerts(
+                    self._store.settings.ignored_security_alerts
+                )
+            )
+            if enabled
+            else 0
+        )
+        self._cards_view.set_security_status(enabled, alert_count)
+        self._hero_view.set_security_status(enabled, alert_count)
+        self._compact_tabs_view.set_security_status(enabled, alert_count)
+        self._compact_security_btn.set_security_status(enabled, alert_count)
+        self._expanded_security_btn.set_security_status(enabled, alert_count)
 
     def _refresh_mock_banner(self) -> None:
         self._mock_banner.setVisible(self._store.effective_mock_mode)

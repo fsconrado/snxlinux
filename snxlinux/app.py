@@ -10,6 +10,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from snxlinux import APP_ID, APP_NAME
+from snxlinux.core.i18n import set_language
 from snxlinux.core.models import (
     AppSettings,
     ConnectionState,
@@ -68,6 +69,7 @@ def main() -> int:
 
     loop_runner = AsyncLoopRunner()
     store = VPNStore()
+    set_language(store.settings.language)
     app.setStyleSheet(stylesheet_for_theme(store.settings.ui_theme))
 
     if store.effective_mock_mode and not store.profiles:
@@ -82,6 +84,7 @@ def main() -> int:
     window.setWindowIcon(icon_for_state(store.state))
 
     def handle_quit() -> None:
+        store.stop_security_scheduler()
         if store.settings.disconnect_on_quit and (
             store.state.is_active_tunnel or store.state.is_busy
         ):
@@ -106,6 +109,7 @@ def main() -> int:
         on_open_settings=window.open_settings_dialog,
         on_connect_profile=window.connect_profile_by_id,
         on_disconnect=window.disconnect_vpn,
+        on_reconnect=window.reconnect_vpn,
         on_quit=handle_quit,
         on_select_layout=store.set_ui_layout,
         on_select_theme=store.set_ui_theme,
@@ -123,12 +127,15 @@ def main() -> int:
         window.setWindowIcon(icon_for_state(state))
 
     def sync_tray_settings(settings: AppSettings) -> None:
+        set_language(settings.language)
         tray.set_notifications_enabled(settings.desktop_notifications)
         tray.update_ui_preferences(settings.ui_layout, settings.ui_theme)
+        tray.retranslate_ui()
 
     bridge.profiles_changed.connect(sync_tray_profiles)
     bridge.state_changed.connect(sync_tray_state)
     bridge.settings_changed.connect(sync_tray_settings)
+    window.ui_language_changed.connect(lambda _lang: tray.retranslate_ui())
     bridge.notification_requested.connect(tray.show_notification)
 
     system_events = SystemEventWatcher(
@@ -151,6 +158,8 @@ def main() -> int:
     window.show()
 
     loop_runner.submit(store.run_diagnostics())
+    if store.settings.security_monitor_enabled:
+        loop_runner.loop.call_soon_threadsafe(store.start_security_scheduler)
 
     exit_code = app.exec()
     system_events.stop()

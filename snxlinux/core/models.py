@@ -8,6 +8,8 @@ from enum import Enum
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from snxlinux.core.i18n import detect_system_language, normalize_language
+
 
 class AuthMethod(str, Enum):
     """Método de autenticação do perfil VPN."""
@@ -80,7 +82,7 @@ def _parse_ui_layout(value: Any) -> UILayoutMode:
         return value
     if str(value) == "openvpn_cards":
         return UILayoutMode.CARDS
-    return _parse_enum(UILayoutMode, value, UILayoutMode.CARDS)
+    return _parse_enum(UILayoutMode, value, UILayoutMode.HERO_RING)
 
 
 class UITheme(str, Enum):
@@ -433,6 +435,19 @@ class ConnectionState:
         )
 
 
+def _parse_unique_str_list(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    seen: set[str] = set()
+    items: list[str] = []
+    for entry in raw:
+        val = str(entry).strip()
+        if val and val not in seen:
+            seen.add(val)
+            items.append(val)
+    return items
+
+
 @dataclass
 class AppSettings:
     """Configurações globais do aplicativo SNXLinux (sem senhas)."""
@@ -444,8 +459,12 @@ class AppSettings:
     desktop_notifications: bool = True
     autostart: bool = False
     compact_mode: bool = True
-    ui_layout: UILayoutMode = UILayoutMode.CARDS
+    ui_layout: UILayoutMode = UILayoutMode.HERO_RING
     ui_theme: UITheme = UITheme.DARK
+    language: str = field(default_factory=detect_system_language)
+    security_monitor_enabled: bool = False
+    security_check_interval_hours: int = 24
+    ignored_security_alerts: list[str] = field(default_factory=list)
     email_notify_on_ip: bool = False
     email_recipient: str = ""
     smtp_host: str = ""
@@ -456,6 +475,10 @@ class AppSettings:
     def __post_init__(self) -> None:
         self.ui_layout = _parse_ui_layout(self.ui_layout)
         self.ui_theme = _parse_enum(UITheme, self.ui_theme, UITheme.DARK)
+        self.language = normalize_language(self.language) or detect_system_language()
+        if self.security_check_interval_hours not in (12, 24, 168):
+            self.security_check_interval_hours = 24
+        self.ignored_security_alerts = _parse_unique_str_list(self.ignored_security_alerts)
 
     def to_dict(self) -> dict[str, Any]:
         layout_val = (
@@ -478,6 +501,10 @@ class AppSettings:
             "compact_mode": self.compact_mode,
             "ui_layout": layout_val,
             "ui_theme": theme_val,
+            "language": self.language,
+            "security_monitor_enabled": self.security_monitor_enabled,
+            "security_check_interval_hours": self.security_check_interval_hours,
+            "ignored_security_alerts": list(self.ignored_security_alerts),
             "email_notify_on_ip": self.email_notify_on_ip,
             "email_recipient": self.email_recipient,
             "smtp_host": self.smtp_host,
@@ -491,6 +518,15 @@ class AppSettings:
         interval = _parse_int(data.get("monitor_interval_seconds"), default=5, min_val=3, max_val=60)
         if interval not in (3, 5, 10):
             interval = 5
+        sec_hours = _parse_int(
+            data.get("security_check_interval_hours"),
+            default=24,
+            min_val=1,
+            max_val=8760,
+        )
+        if sec_hours not in (12, 24, 168):
+            sec_hours = 24
+        lang = normalize_language(_opt_str(data.get("language"))) or detect_system_language()
         return cls(
             custom_snxctl_path=_opt_str(data.get("custom_snxctl_path")),
             mock_mode=bool(data.get("mock_mode", False)),
@@ -501,6 +537,10 @@ class AppSettings:
             compact_mode=bool(data.get("compact_mode", True)),
             ui_layout=_parse_ui_layout(data.get("ui_layout")),
             ui_theme=_parse_enum(UITheme, data.get("ui_theme"), UITheme.DARK),
+            language=lang,
+            security_monitor_enabled=bool(data.get("security_monitor_enabled", False)),
+            security_check_interval_hours=sec_hours,
+            ignored_security_alerts=_parse_unique_str_list(data.get("ignored_security_alerts")),
             email_notify_on_ip=bool(data.get("email_notify_on_ip", False)),
             email_recipient=str(data.get("email_recipient") or ""),
             smtp_host=str(data.get("smtp_host") or ""),

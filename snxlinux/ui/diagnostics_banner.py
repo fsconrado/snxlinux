@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from snxlinux.core.i18n import t
 from snxlinux.core.models import SystemDiagnostics
 
 SYSTEMD_CMD = "sudo systemctl enable --now snx-rs"
@@ -31,6 +32,8 @@ class DiagnosticsBanner(QFrame):
         super().__init__(parent)
         self.setObjectName("DiagnosticsBanner")
         self._on_recheck = on_recheck
+        self._last_diagnostics: Optional[SystemDiagnostics] = None
+        self._last_mock_mode = False
         self.setVisible(False)
 
         root = QHBoxLayout(self)
@@ -39,7 +42,7 @@ class DiagnosticsBanner(QFrame):
 
         text_col = QVBoxLayout()
         text_col.setSpacing(3)
-        self._title = QLabel("Motor VPN snx-rs requer atenção")
+        self._title = QLabel(t("diag.title_default"))
         self._title.setObjectName("DiagBannerTitle")
         text_col.addWidget(self._title)
 
@@ -50,38 +53,43 @@ class DiagnosticsBanner(QFrame):
 
         root.addLayout(text_col, 1)
 
-        self._copy_btn = QPushButton("Copiar comando")
+        self._copy_btn = QPushButton(t("diag.copy_cmd"))
         self._copy_btn.clicked.connect(self._copy_systemd_cmd)
         root.addWidget(self._copy_btn)
 
-        self._recheck_btn = QPushButton("Reverificar")
+        self._recheck_btn = QPushButton(t("diag.recheck"))
         self._recheck_btn.setObjectName("PrimaryButton")
         self._recheck_btn.clicked.connect(self._on_recheck)
         root.addWidget(self._recheck_btn)
 
     def update_diagnostics(self, diagnostics: SystemDiagnostics, mock_mode: bool) -> None:
+        self._last_diagnostics = diagnostics
+        self._last_mock_mode = mock_mode
         if mock_mode or diagnostics.is_healthy:
             self.setVisible(False)
             return
 
         self.setVisible(True)
         if not diagnostics.snxctl_found:
-            self._title.setText("Binário snxctl não encontrado")
-            self._details.setText(
-                diagnostics.message
-                or "Instale o snx-rs ou configure o caminho do snxctl em Configurações."
-            )
+            self._title.setText(t("diag.missing_title"))
+            self._details.setText(diagnostics.message or t("diag.missing_desc"))
             self._copy_btn.setVisible(False)
         else:
-            self._title.setText("Serviço systemd snx-rs parado ou inacessível")
-            self._details.setText(
-                f"Inicie e habilite o daemon no terminal: {SYSTEMD_CMD}"
-            )
+            self._title.setText(t("diag.stopped_title"))
+            self._details.setText(t("diag.stopped_desc", cmd=SYSTEMD_CMD))
             self._copy_btn.setVisible(True)
+
+    def retranslate_ui(self) -> None:
+        self._copy_btn.setText(t("diag.copy_cmd"))
+        self._recheck_btn.setText(t("diag.recheck"))
+        if self._last_diagnostics is not None:
+            self.update_diagnostics(self._last_diagnostics, self._last_mock_mode)
+        else:
+            self._title.setText(t("diag.title_default"))
 
     def _copy_systemd_cmd(self) -> None:
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(SYSTEMD_CMD)
-        self._copy_btn.setText("Copiado!")
-        QTimer.singleShot(2000, lambda: self._copy_btn.setText("Copiar comando"))
+        self._copy_btn.setText(t("common.copied"))
+        QTimer.singleShot(2000, lambda: self._copy_btn.setText(t("diag.copy_cmd")))
